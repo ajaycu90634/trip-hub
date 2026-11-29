@@ -49,7 +49,7 @@ function editDistance(a, b) {
 }
 
 /** How alike two words are, from 0 to 1. Allows for a letter or two misheard. */
-function wordLike(a, b) {
+export function wordLike(a, b) {
   if (a === b) return 1;
   if (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a))) return 0.9;
   const d = editDistance(a, b);
@@ -246,6 +246,22 @@ const TABS = [[/today|home/, 'today'], [/plan|itinerary|schedule/, 'plan'], [/(?
  *   { kind: 'go', tab } | { kind: 'next' } | { kind: 'review' } | { kind: 'none' }
  */
 export function parseCommand(input, ctx) {
+  const r = understand(input, ctx);
+  // Names keep the capitals they were typed or dictated with ("Lunch at Tesco", not "Lunch at tesco").
+  const recase = (part) => {
+    const low = String(input).toLowerCase();
+    const at = part ? low.indexOf(part.toLowerCase()) : -1;
+    if (at < 0) return part;
+    const found = String(input).slice(at, at + part.length);
+    return found[0].toUpperCase() + found.slice(1);
+  };
+  if (r.kind === 'expense') r.desc = recase(r.desc);
+  if (r.kind === 'plan') r.title = recase(r.title);
+  if (r.kind === 'item') r.text = recase(r.text);
+  return r;
+}
+
+function understand(input, ctx) {
   const text = wordsToNumbers(tidy(input));
   if (!text) return { kind: 'none' };
   let m;

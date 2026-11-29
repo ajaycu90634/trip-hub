@@ -85,7 +85,7 @@ export function viewToday() {
   const info = dayInfo(today);
   const out = [];
 
-  if (ph === 'during' && info) out.push(pageHead(`Day ${info.day} of ${t.days.length}${info.city ? ' · ' + info.city : ''}`, fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })));
+  if (ph === 'during' && info) out.push(pageHead(`Day ${info.day} of ${t.days.length}${info.city ? ' · ' + info.city : ''}`, fmtDate(today, { weekday: 'short', day: 'numeric', month: 'long' })));
   else out.push(pageHead(t.meta.title, me ? `${greeting()}, ${me}` : greeting()));
 
   if (S.settings.preview) out.push(h('div', { class: 'notice' }, iconChip('eye', 'amber', 18), h('div', { class: 'grow' }, `Previewing ${fmtDate(S.settings.preview)} as if it were today.`),

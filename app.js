@@ -9,6 +9,7 @@ import { expenseSheet, scanReceipt } from './expenses.js';
 import { addDocuments, bookingSheet } from './documents.js';
 import { planSheet, listItemSheet } from './planner.js';
 import { commandSheet } from './commandui.js';
+import { searchSheet } from './searchui.js';
 import { importFiles } from './data.js';
 import { registerSW } from './swclient.js';
 import { startSync, onSyncStatus, connectWithCode, runSync, setupCode } from './sync.js';
@@ -24,6 +25,8 @@ function buildChrome() {
   $('#fab').replaceChildren(icon('plus', 24));
   $('#fab').addEventListener('click', quickAdd);
   $('#me-btn').addEventListener('click', () => go(S.tab === 'settings' ? S.prevTab : 'settings'));
+  $('#search-btn').replaceChildren(icon('search', 19));
+  $('#search-btn').addEventListener('click', () => searchSheet());
   $('#view').addEventListener('scroll', onScroll, { passive: true });
 }
 
@@ -69,6 +72,7 @@ function paintChrome() {
   const fc = sy.on ? fileCounts() : null;
   meBtn.dataset.sync = !sy.on || inSettings ? '' : sy.state === 'error' ? 'error' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' || fc.sending || fc.arriving ? 'waiting' : 'ok';
   // Until this phone has a trip there is one setup screen, so the tab bar would only repeat it.
+  $('#search-btn').hidden = !S.trip || inSettings; // search sits beside Settings on every tab
   $('#dock').hidden = !S.trip;
   $('#fab').hidden = !S.trip || inSettings;
   $('#dock').classList.toggle('solo', inSettings);
@@ -140,7 +144,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 
 // A small handle for testing from the browser console.
 globalThis.TripHub = { importFiles, addDocuments, scanFile: (file, seed = {}) => expenseSheet(seed, { receiptFile: file }), go, version: APP_VERSION,
-  command: commandSheet,
+  command: commandSheet, search: searchSheet,
   sync: { join: connectWithCode, now: () => runSync({ manual: true }), code: setupCode, status: () => ({ ...S.sync }) } };
 
 boot();

@@ -1,7 +1,13 @@
 /* Trip Hub. Lean: flat cards with hairline edges on a quiet background, light type,
    one accent colour, and gentle motion. Every colour comes from the tokens below, so the
    light and dark themes stay in step: tinted backgrounds are mixed from their own colour. */
+/* Figtree (SIL Open Font License), kept with the app so it also works offline. */
+@font-face { font-family: "Figtree"; font-style: normal; font-display: swap; font-weight: 300 900; src: url(vendor/fonts/figtree-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Figtree"; font-style: normal; font-display: swap; font-weight: 300 900; src: url(vendor/fonts/figtree-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 :root {
+  --font: "Figtree", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --bg: #f6f6f7; --surface: #ffffff; --surface-2: #f1f2f4; --surface-3: #e3e5e9;
   --ink: #111318; --ink-2: #565d6a; --ink-3: #6f7683; --line: rgba(17, 19, 24, .09);
   --accent: #2b5fe8; --accent-ink: #ffffff;
@@ -14,7 +20,7 @@
   --lift: 0 10px 30px rgba(17, 19, 24, .12), 0 1px 3px rgba(17, 19, 24, .06);
   --r: 18px; --tap: 44px; --gutter: 16px;
   --ease: cubic-bezier(.22, .8, .24, 1); --spring: cubic-bezier(.34, 1.45, .5, 1);
-  --round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --round: var(--font);  /* large figures use the same face */
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -40,7 +46,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
 body {
-  font: 400 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  font: 400 16px/1.45 var(--font);
   -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; overflow: hidden; overscroll-behavior: none;
 }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
@@ -61,7 +67,7 @@ button { cursor: pointer; }
 #view > * { flex: none; }
 #bar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: calc(env(safe-area-inset-top) + 54px);
-  padding: env(safe-area-inset-top) 14px 0 16px; display: flex; align-items: center; justify-content: flex-end; pointer-events: none;
+  padding: env(safe-area-inset-top) 14px 0 16px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none;
   view-transition-name: bar;
 }
 #bar::before {
@@ -80,6 +86,10 @@ button { cursor: pointer; }
   background: var(--surface); color: var(--ink-2); transition: transform .2s var(--spring);
 }
 #me-btn:has(.avatar) { border: 0; }
+#search-btn { pointer-events: auto; width: 38px; height: 38px; padding: 0; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--ink-2); transition: transform .2s var(--spring); }
+#search-btn:active { transform: scale(.94); }
+/* Titles leave room for the two round buttons. */
+#app:has(#search-btn:not([hidden])) .page-head { padding-right: 96px; }
 #me-btn .avatar { width: 38px; height: 38px; font-size: .95rem; }
 #me-btn[data-sync]:not([data-sync=""])::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--good); }
 #me-btn[data-sync="waiting"]::after { background: var(--warn); }
@@ -376,7 +386,7 @@ button.tl-body:active { opacity: .55; }
 .listhead { display: grid; gap: 8px; padding: 2px 2px 0; }
 .listhead-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .listhead-big { font: 600 1.35rem/1.1 var(--round); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.listhead-big small { font: 500 .84rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink-2); letter-spacing: 0; margin-left: 6px; }
+.listhead-big small { font: 500 .84rem/1 var(--font); color: var(--ink-2); letter-spacing: 0; margin-left: 6px; }
 .checks { display: grid; }
 .check { display: flex; align-items: center; gap: 8px; }
 .check + .check { background: linear-gradient(var(--line), var(--line)) no-repeat right top / calc(100% - 33px) 1px; }
@@ -538,3 +548,18 @@ html[data-dir="back"] { --dx: -1; }
 @keyframes vt-in { from { opacity: 0; transform: translateX(calc(var(--dx) * 12px)); } }
 [data-still] *, [data-still] *::before, [data-still] *::after, [data-still]::view-transition-old(*), [data-still]::view-transition-new(*) { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- search ---------- */
+.sheet.tall { height: 93dvh; }
+.search-field { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 6px 0 13px; border-radius: 12px; background: var(--surface-2); border: 1px solid transparent; transition: border-color .15s, background .15s, box-shadow .15s; }
+.search-field:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-field > svg { flex: none; color: var(--ink-3); }
+.search-input { flex: 1; min-width: 0; border: 0; background: none; outline: none; padding: 10px 0; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.search-input::placeholder { color: var(--ink-3); }
+.search-input::-webkit-search-cancel-button { display: none; }
+.chip-n { font-size: .72rem; opacity: .65; font-variant-numeric: tabular-nums; }
+.search-out { display: grid; gap: 18px; }
+.search-hint { display: grid; gap: 12px; }
+.search-group { display: grid; gap: 4px; animation: up .24s var(--ease) both; }
+.search-group .link { justify-self: start; }
+mark { background: color-mix(in srgb, var(--accent) 16%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }

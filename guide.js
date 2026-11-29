@@ -19,6 +19,7 @@ export function guideSheet() {
       about('money', 'pink', 'Money', 'Scan a receipt or type an expense. Totals show in pounds and rupees, and it works out who owes whom.'),
       about('plus', 'blue', 'The + button', 'Adds a receipt, an expense, a plan, a checklist item, a file or a booking from any screen.'),
       about('mic', 'blue', 'Tell Trip Hub', 'Type a few words, or tap the microphone on the keyboard and say them: "done Westminster Abbey", "spent 12 pounds on lunch", "add dinner at 7 tomorrow". It shows what it understood and waits for your tap.'),
+      about('search', 'slate', 'Search, top right', 'Finds an expense, a file or a booking by name, place, amount, date, reference or who paid. It also looks through the plan and the checklists.'),
       about('settings', 'slate', 'The round button, top right', 'Settings, phone sync and app updates. Its dot is green when both phones are up to date.')),
     h('div', { class: 'notice flat' }, iconChip('shield', 'green', 18), h('div', { class: 'grow' }, 'Everything is kept on this phone, so it all works with no internet. Sync catches up when you are back online.')),
   ]);
