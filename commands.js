@@ -173,6 +173,53 @@ function readExpense(text, ctx) {
     category: guessCategory(desc, ctx.categories || []) || '', paidBy, method, date };
 }
 
+/* ---------- cash in hand ---------- */
+
+/** Reads the first amount of money in a phrase: { amount, currency } or null. */
+function readMoney(text) {
+  const m = text.match(MONEY);
+  if (!m || !m[2]) return null;
+  const whole = Number(m[2].replace(/,/g, ''));
+  const unit = (m[3] || '').replace('.', '');
+  let amount = whole;
+  let currency = 'GBP';
+  if (m[1] === '₹' || /^(rupees?|rs|inr)$/.test(unit)) currency = 'INR';
+  else if (/^(p|pence)$/.test(unit) && !m[1]) amount = whole / 100;
+  else if (m[4] && /pounds?|quid/.test(unit) && !m[2].includes('.')) amount = whole + Number(m[4]) / 100;
+  return amount > 0 ? { amount: Math.round(amount * 100) / 100, currency } : null;
+}
+
+function readCash(text, ctx) {
+  const people = ctx.people || [];
+  const names = people.map((p) => p.toLowerCase()).join('|') || 'x^';
+  const named = (word) => people.find((p) => p.toLowerCase() === word) || '';
+  const self = ctx.me && people.includes(ctx.me) ? ctx.me : (people[0] || '');
+  if (/^(?:how much cash(?: (?:do|have) (?:we|i)(?: have| got)?)?(?: left)?|what cash (?:do|have) (?:we|i)(?: have| got)?(?: left)?|cash(?: left| in hand| balance)?)$/.test(text)) return { kind: 'cash' };
+  let m;
+  // "withdrew 100 pounds", "Sam took out £50 from the cash machine", "add 200 pounds cash"
+  if ((m = text.match(new RegExp(`^(?:(${names}|i|we) )?(?:have |has |'ve )?(?:just )?(withdrew|withdrawn|withdraw|took out|take out|drew out|got|exchanged|changed|added|add|topped up(?: with)?) (.+)$`)))) {
+    const money = readMoney(m[3]);
+    const about = /\b(?:cash|atm|cash ?machine|cashpoint|bank|exchange)\b/.test(m[3]) || /withdr|took out|take out|drew out|exchanged/.test(m[2]);
+    if (money && about) {
+      const from = (m[3].match(/\b(?:from|at) (?:the |an? )?(atm|cash ?machine|cashpoint|bank|exchange|airport)\b/) || [])[1] || '';
+      return { kind: 'cash-add', person: named(m[1]) || self, ...money, note: from ? `From the ${from === 'atm' ? 'cash machine' : from}` : '' };
+    }
+  }
+  // "gave Sam 50 pounds", "Alex handed Sam £40 in cash"
+  if ((m = text.match(new RegExp(`^(?:(${names}|i) )?(?:have |has |'ve )?(?:just )?(?:gave|given|handed|passed) (${names}) (.+)$`)))) {
+    const money = readMoney(m[3]);
+    const to = named(m[2]);
+    const from = named(m[1]) || people.find((p) => p !== to) || self;
+    if (money && to && from !== to) return { kind: 'cash-give', from, to, ...money };
+  }
+  // "I have 80 pounds in cash", "Sam has £60 cash left"
+  if ((m = text.match(new RegExp(`^(?:(${names}|i|we) )?(?:have|has|'ve got|got) (.+?) (?:in |of )?cash(?: left| now| on (?:me|her|him))?$`)))) {
+    const money = readMoney(m[2]);
+    if (money) return { kind: 'cash-count', person: named(m[1]) || self, ...money };
+  }
+  return null;
+}
+
 const TICK_START = /^(?:please )?(?:mark|tick(?: off)?|check(?: off)?|checked|done(?: with)?|finished|finish|completed?|did|visited|saw|seen|packed|booked|bought|we(?: have|'ve)? (?:did|done|finished|completed|seen|saw|visited|packed|booked|been to)|i(?: have|'ve)? (?:did|done|finished|completed|seen|saw|visited|packed|booked|been to)) /;
 const TICK_END = / (?:is |are |was |as |all )?(?:now )?(?:done|finished|completed?|ticked(?: off)?|checked(?: off)?|sorted)$/;
 const UNTICK_START = /^(?:untick|uncheck|unmark|undo|not done|didn't do|did not do|skip(?:ped)?|we skipped|missed|we missed) /;
@@ -237,12 +284,13 @@ const TABS = [[/today|home/, 'today'], [/plan|itinerary|schedule/, 'plan'], [/(?
 
 /**
  * Works out what a command means.
- * ctx: { today, days: [{date, day}], plan: [{id, date, time, title, done}], items: [{id, list, item, done}], people: [a, b], categories: [] }
+ * ctx: { me, today, days: [{date, day}], plan: [{id, date, time, title, done}], items: [{id, list, item, done}], people: [a, b], categories: [] }
  * Returns one of:
  *   { kind: 'tick', done, phrase, matches: [{ type: 'plan' | 'item', id, title, ... }] }   (matches may be empty)
  *   { kind: 'expense', amount, currency, desc, category, paidBy, method, date }
  *   { kind: 'plan', title, date, time }
  *   { kind: 'item', list: 'Packing' | 'Pre-trip' | 'day', text }
+ *   { kind: 'cash' } | { kind: 'cash-add', person, amount, currency, note } | { kind: 'cash-give', from, to, amount, currency } | { kind: 'cash-count', person, amount, currency }
  *   { kind: 'go', tab } | { kind: 'next' } | { kind: 'review' } | { kind: 'none' }
  */
 export function parseCommand(input, ctx) {
@@ -271,6 +319,8 @@ function understand(input, ctx) {
     const tab = TABS.find(([re]) => new RegExp(`^(?:${re.source})$`).test(m[1]));
     if (tab) return { kind: 'go', tab: tab[1] };
   }
+  const cash = readCash(text, ctx);
+  if (cash) return cash;
   const expense = readExpense(text, ctx);
   if (expense) return expense;
   const item = readItem(text);

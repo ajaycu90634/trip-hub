@@ -563,3 +563,14 @@ html[data-dir="back"] { --dx: -1; }
 .search-group { display: grid; gap: 4px; animation: up .24s var(--ease) both; }
 .search-group .link { justify-self: start; }
 mark { background: color-mix(in srgb, var(--accent) 16%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+/* ---------- cash in hand ---------- */
+.duo.flat { border-top: 0; padding-top: 0; }
+.cash-amt { font: 600 1.45rem/1.15 var(--round); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cash-amt.bad, .amount-sub.bad, .cash-pair .bad { color: var(--bad); }
+.amount.plus { color: var(--good); }
+button.cash-line { width: 100%; text-align: left; color: inherit; transition: transform .2s var(--spring); }
+button.cash-line:active { transform: scale(.985); }
+.cash-line .eyebrow { display: block; }
+.cash-pair { display: flex; flex-wrap: wrap; gap: 0 14px; font-weight: 550; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.cash-who { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .9rem; }

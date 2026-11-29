@@ -12,6 +12,7 @@ import { syncSummary } from './sync.js';
 import { planSheet, daySheet, tripSheet, reviewSheet, planProgress } from './planner.js';
 import { guideSheet, fileHelpSheet, setupCard } from './guide.js';
 import { commandSheet } from './commandui.js';
+import { cashRow } from './cash.js';
 
 const dayMonth = { weekday: 'short', day: 'numeric', month: 'short' };
 const shortRange = (a, b) => `${fmtDate(a, dayMonth)} to ${fmtDate(b, dayMonth)} ${b.slice(0, 4)}`;
@@ -58,7 +59,8 @@ function quickActions() {
     qa('Scan receipt', 'camera', 'blue', () => scanReceipt()),
     qa('Add expense', 'plus', 'green', () => expenseSheet({})),
     qa('Add file', 'clip', 'violet', () => addDocuments({})),
-    qa('Bookings', 'ticket', 'amber', () => { S.docsTab = 'Bookings'; go('docs'); }))];
+    qa('Bookings', 'ticket', 'amber', () => { S.docsTab = 'Bookings'; go('docs'); })),
+  cashRow()];
 }
 
 function checklistCard(title, list, more) {

@@ -17,6 +17,7 @@ export function guideSheet() {
       about('lists', 'violet', 'Lists', 'Things to do before you go, packing, and a checklist for each day.'),
       about('docs', 'amber', 'Docs', 'Your bookings with their reference numbers, and tickets or confirmations saved so they open with no signal. With sync on they reach the other phone too, except anything filed under Passports & visa.'),
       about('money', 'pink', 'Money', 'Scan a receipt or type an expense. Totals show in pounds and rupees, and it works out who owes whom.'),
+      about('cash', 'green', 'Cash in hand', 'On the Money screen. Enter the cash each of you carries; paying an expense in cash takes it off. Add more after a cash machine, hand cash to each other, or count it to correct the figure.'),
       about('plus', 'blue', 'The + button', 'Adds a receipt, an expense, a plan, a checklist item, a file or a booking from any screen.'),
       about('mic', 'blue', 'Tell Trip Hub', 'Type a few words, or tap the microphone on the keyboard and say them: "done Westminster Abbey", "spent 12 pounds on lunch", "add dinner at 7 tomorrow". It shows what it understood and waits for your tap.'),
       about('search', 'slate', 'Search, top right', 'Finds an expense, a file or a booking by name, place, amount, date, reference or who paid. It also looks through the plan and the checklists.'),

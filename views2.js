@@ -9,6 +9,7 @@ import { bookingRow, docRow, bookingSheet, addDocuments } from './documents.js';
 import { importFromPicker, exportBackup, exportCSV, eraseAll } from './data.js';
 import { applyUpdate, checkForUpdate, autoUpdate, setAutoUpdate } from './swclient.js';
 import { tripSheet } from './planner.js';
+import { cashCard } from './cash.js';
 import { guideSheet } from './guide.js';
 import { welcome } from './views.js';
 import { syncCard, storageSheet } from './syncui.js';
@@ -90,6 +91,7 @@ export function viewMoney() {
         h('div', { class: 'duo-name' }, avatar(name, i, 'xs'), name),
         h('div', { class: 'duo-line' }, h('span', null, 'Paid'), h('span', { class: 'amount' }, M.money(sum.paid[i]))),
         h('div', { class: 'duo-line' }, h('span', null, 'Share'), h('span', { class: 'amount' }, M.money(sum.share[i]))))))),
+    cashCard(),
   ];
 
   const capOf = (c) => Math.round((Number(budget.find((b) => b.category === c)?.amount) || 0) * 100);

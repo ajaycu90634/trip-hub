@@ -5,7 +5,7 @@ import * as M from './model.js';
 import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 
-export const APP_VERSION = '2.5';
+export const APP_VERSION = '2.6';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -14,7 +14,7 @@ const blankSync = () => ({ on: false, state: 'off', kind: '', message: '', repo:
 export const S = {
   trip: null,
   settings: blankSettings(),
-  expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [],
+  expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], docs: [],
   have: new Set(),     // ids of the files whose contents are on this phone (a synced file can be listed before it arrives)
   tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
   listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
@@ -57,6 +57,11 @@ export const categories = () => S.trip?.meta.categories || M.emptyTrip().meta.ca
 export const methods = () => S.trip?.meta.methods || M.emptyTrip().meta.methods;
 export const liveExpenses = () => S.expenses.filter((e) => !e.deleted);
 export const liveDocs = () => S.docs.filter((d) => !d.deleted);
+/** Cash each traveller holds, and every movement of it. */
+export const cashNow = () => M.cashBalances(S.expenses, S.cash, people());
+export const cashMoves = () => M.cashLog(S.expenses, S.cash, people());
+/** The payment method that means cash, if the trip has one. */
+export const cashMethod = () => methods().find((m) => /cash/i.test(m)) || 'Cash';
 /**
  * Where a file stands with sync: 'private' (never sent), 'off' (sync is off), 'synced', 'sending',
  * 'big' (too large to send), 'arriving' (listed, contents on their way) or 'waiting' (the other phone has not sent it yet).
@@ -130,8 +135,8 @@ export function bothAmounts(e) {
 /* ---------- changing ---------- */
 
 export async function load() {
-  const [trip, settings, expenses, checks, items, edits, docs, plan, have] = await Promise.all([
-    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'), DB.keys('docdata'),
+  const [trip, settings, expenses, checks, items, edits, docs, plan, have, cash] = await Promise.all([
+    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'), DB.keys('docdata'), DB.all('cash'),
   ]);
   S.trip = trip || null;
   if (settings) Object.assign(S.settings, settings);
@@ -142,6 +147,7 @@ export async function load() {
   S.docs = docs;
   S.plan = new Map(plan.map((p) => [p.id, p]));
   S.have = new Set(have);
+  S.cash = cash;
 }
 
 export async function saveSettings() { await DB.kvSet('settings', S.settings); }
@@ -171,6 +177,14 @@ export async function putExpense(rec) {
   const i = S.expenses.findIndex((e) => e.id === rec.id);
   if (i >= 0) S.expenses[i] = rec; else S.expenses.push(rec);
   await DB.put('expenses', rec);
+  touch();
+}
+
+/** Adds or changes a cash entry: cash added, or a correction after counting it. */
+export async function putCash(rec) {
+  const i = S.cash.findIndex((c) => c.id === rec.id);
+  if (i >= 0) S.cash[i] = rec; else S.cash.push(rec);
+  await DB.put('cash', rec);
   touch();
 }
 
@@ -282,6 +296,6 @@ export async function askToKeep() {
 
 export async function wipeAll() {
   await DB.wipe();
-  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [], have: new Set(), viewDate: null, sync: blankSync() });
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], docs: [], have: new Set(), viewDate: null, sync: blankSync() });
   for (const fn of wipeListeners) fn();
 }

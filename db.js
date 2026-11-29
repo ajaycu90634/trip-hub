@@ -1,7 +1,7 @@
 // Small promise wrapper around IndexedDB. Everything the app knows lives here, on the device.
 const NAME = 'triphub';
-const VERSION = 2; // 2 added 'plan'
-export const STORES = ['kv', 'expenses', 'checks', 'items', 'bookings', 'plan', 'docs', 'docdata'];
+const VERSION = 3; // 2 added 'plan', 3 added 'cash'
+export const STORES = ['kv', 'expenses', 'checks', 'items', 'bookings', 'plan', 'cash', 'docs', 'docdata'];
 
 let dbp = null;
 

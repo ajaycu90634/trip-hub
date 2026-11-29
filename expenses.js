@@ -1,8 +1,8 @@
 // Adding, editing and settling expenses, including filling one in from a photo of the receipt.
 import * as M from './model.js';
 import { h, icon, toast, pickFiles, todayISO } from './util.js';
-import { S, people, personIndex, methods, categories, fxRate, realToday, dayInfo, liveDocs, bothAmounts, putExpense, saveDoc, deleteDoc, rerender, refreshStorage, askToKeep } from './store.js';
-import { btn, field, group, segmented, chipRow, avatar, iconChip, openSheet, askConfirm, bar } from './ui.js';
+import { S, people, personIndex, methods, categories, fxRate, realToday, dayInfo, liveDocs, bothAmounts, cashNow, cashMethod, putExpense, saveDoc, deleteDoc, rerender, refreshStorage, askToKeep } from './store.js';
+import { btn, field, group, segmented, chipRow, avatar, iconChip, openSheet, askConfirm, bar, toggleRow } from './ui.js';
 import { categoryIcon } from './parts.js';
 import { openDoc } from './documents.js';
 
@@ -20,8 +20,8 @@ export function expenseRow(e) {
   return h('li', null, h('button', { type: 'button', class: 'rowitem', onclick: () => (isSettle ? settleSheet(e) : expenseSheet(e)) },
     iconChip(name, tone),
     h('div', { class: 'grow' },
-      h('div', { class: 'row-title' }, isSettle ? `${e.paidBy} paid ${other} back` : (e.desc || e.category), hasReceipt(e) ? h('span', { class: 'clipmark', 'aria-label': 'Receipt attached' }, icon('clip', 13)) : null),
-      h('div', { class: 'row-sub' }, isSettle ? 'Settling up' : [e.desc ? e.category : null, paid, split].filter(Boolean).join(' · '))),
+      h('div', { class: 'row-title' }, isSettle ? (M.isCash(e) && /handed/i.test(e.desc || '') ? `${e.paidBy} gave ${other} cash` : `${e.paidBy} paid ${other} back`) : (e.desc || e.category), hasReceipt(e) ? h('span', { class: 'clipmark', 'aria-label': 'Receipt attached' }, icon('clip', 13)) : null),
+      h('div', { class: 'row-sub' }, isSettle ? (M.isCash(e) ? 'In cash' : 'Settling up') : [e.desc ? e.category : null, paid, split].filter(Boolean).join(' · '))),
     h('div', { class: 'row-amt' }, h('span', { class: 'amount' }, amounts.main), h('span', { class: 'amount-sub' }, amounts.other))));
 }
 
@@ -92,11 +92,24 @@ export function expenseSheet(seed = {}, { receiptFile = null } = {}) {
   const catChips = chipRow(cats.map((c) => [c, c, icon(categoryIcon(c)[0], 16)]), f.category, (v) => { f.category = v; touched.add('category'); }, 'Category');
   catChips.classList.add('scroll');
   const date = h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value; touched.add('date'); } });
-  const methodChips = chipRow(methods(), f.method, (v) => { f.method = v; methodTouched = true; }, 'Paid with');
+  const cashHint = h('span', { class: 'field-hint', 'aria-live': 'polite', hidden: true });
+  // Paying in cash comes out of the payer's cash. Say how much they have, allowing for this expense if it is being edited.
+  const showCash = () => {
+    const b = cashNow();
+    const on = M.isCash(f) && (b.used.GBP || b.used.INR);
+    cashHint.hidden = !on;
+    if (!on) return;
+    const was = editing && M.isCash(seed) && seed.paidBy === f.paidBy && (seed.currency || 'GBP') === f.currency ? Math.round((Number(seed.amount) || 0) * 100) : 0;
+    const have = b[f.currency][personIndex(f.paidBy)] + was;
+    const left = have - Math.round((Number(f.amount) || 0) * 100);
+    cashHint.textContent = `${f.paidBy} has ${M.cashText(have, f.currency)} in cash${Number(f.amount) > 0 ? `, ${M.cashText(left, f.currency)} after this` : ''}.${left < 0 ? ' That is more than was entered.' : ''}`;
+  };
+  const methodChips = chipRow(methods(), f.method, (v) => { f.method = v; methodTouched = true; showCash(); }, 'Paid with');
   methodChips.classList.add('scroll');
   const paidSeg = segmented(p.map((n, i) => [n, [avatar(n, i, 'xs'), n]]), f.paidBy, (v) => {
     f.paidBy = v;
     if (!methodTouched) { f.method = defaultMethod(v); methodChips.set(f.method); }
+    showCash();
   });
   const pctLabel = h('span', { class: 'field-hint' });
   const pct = h('input', { class: 'range', type: 'range', min: '0', max: '100', step: '5', value: f.aPct, 'aria-label': `${p[0]}'s share in percent`, oninput: (e) => { f.aPct = Number(e.target.value); refresh(); } });
@@ -110,6 +123,7 @@ export function expenseSheet(seed = {}, { receiptFile = null } = {}) {
     amount.placeholder = f.currency === 'INR' ? '0' : '0.00';
     amount.style.width = Math.max(2.2, (f.amount || amount.placeholder).length + 0.25) + 'ch'; // hug the digits, so the £ sits beside them
     fxField.hidden = f.currency !== 'INR';
+    showCash();
     pctField.hidden = f.split !== 'custom';
     pctLabel.textContent = `${p[0]} ${f.aPct}% · ${p[1]} ${100 - f.aPct}%`;
     const n = Number(f.amount);
@@ -273,7 +287,7 @@ export function expenseSheet(seed = {}, { receiptFile = null } = {}) {
     group('Category', catChips),
     field('Date', date),
     group('Who paid?', paidSeg),
-    group('Paid with', methodChips),
+    group('Paid with', methodChips, cashHint),
     group('Split', splitSeg), pctField, shares,
     field('Note', note),
   ];
@@ -291,21 +305,22 @@ export function settleSheet(existing) {
   const sum = M.summarize(S.expenses, p);
   const from = existing ? existing.paidBy : sum.net > 0 ? p[1] : p[0];
   const to = from === p[0] ? p[1] : p[0];
-  const f = { amount: existing ? String(existing.amount) : (Math.abs(sum.net) / 100).toFixed(2), date: existing?.date || realToday() };
+  const f = { amount: existing ? String(existing.amount) : (Math.abs(sum.net) / 100).toFixed(2), date: existing?.date || realToday(), cash: existing ? M.isCash(existing) : false };
   const fit = () => { input.style.width = Math.max(2.2, String(f.amount).length + 0.25) + 'ch'; };
   const input = h('input', { class: 'amount-input', type: 'text', inputmode: 'decimal', value: f.amount, 'aria-label': 'Amount in pounds', oninput: (e) => { f.amount = e.target.value.replace(/,/g, '.'); fit(); } });
   fit();
   const footer = [btn('Record payment', async () => {
     const n = Number(f.amount);
     if (!(n > 0)) { toast('Enter an amount'); return; }
-    await putExpense({ id: existing?.id || M.uid(), date: f.date, city: '', category: M.SETTLEMENT, desc: 'Settling up', amount: n, currency: 'GBP', paidBy: from, method: '', split: to === p[0] ? 'a' : 'b', created: existing?.created || Date.now(), at: Date.now(), by: S.settings.me || '' });
+    await putExpense({ id: existing?.id || M.uid(), date: f.date, city: '', category: M.SETTLEMENT, desc: existing?.desc || 'Settling up', amount: n, currency: existing?.currency || 'GBP', fx: existing?.fx, paidBy: from, method: f.cash ? cashMethod() : '', split: to === p[0] ? 'a' : 'b', created: existing?.created || Date.now(), at: Date.now(), by: S.settings.me || '' });
     s.close(); rerender(); toast('Payment recorded');
   }, 'primary grow')];
   if (existing) footer.unshift(h('button', { type: 'button', class: 'btn danger square', 'aria-label': 'Delete this payment', onclick: async () => { await putExpense({ ...existing, deleted: true, at: Date.now() }); s.close(); rerender(); } }, icon('trash', 20)));
   const s = openSheet('Settle up', [
     h('div', { class: 'settle-flow' }, h('div', { class: 'who' }, avatar(from, personIndex(from), 'lg'), h('span', null, from)), h('span', { class: 'arrow' }, icon('right', 22)), h('div', { class: 'who' }, avatar(to, personIndex(to), 'lg'), h('span', null, to))),
     h('div', { class: 'amount-block' }, h('div', { class: 'amount-line' }, h('span', { class: 'amount-symbol' }, '£'), input)),
-    h('p', { class: 'muted small center' }, `Records that ${from} has paid ${to} back. No money moves; only the balance changes.`),
+    h('p', { class: 'muted small center' }, `Records that ${from} has paid ${to} back. Only the balance between you changes.`),
+    toggleRow('Paid in cash', `Moves the amount from ${from}'s cash to ${to}'s.`, f.cash, (on) => { f.cash = on; }),
     field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value; } })),
   ], { footer });
 }

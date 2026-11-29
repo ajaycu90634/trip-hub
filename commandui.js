@@ -3,7 +3,7 @@
 // is downloaded and it works wherever the keyboard's dictation works, including with no signal.
 import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
-import { S, people, categories, tripDays, planAll, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, toggleCheck, savePlanEntry, removePlanEntry, addItem, removeItem, putExpense, rerender, go } from './store.js';
+import { S, people, personIndex, categories, tripDays, planAll, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, addItem, removeItem, putExpense, rerender, go } from './store.js';
 import { btn, iconChip, openSheet } from './ui.js';
 import { parseCommand } from './commands.js';
 import { expenseSheet, quickExpense } from './expenses.js';
@@ -15,7 +15,7 @@ const LIST_NAMES = { 'Pre-trip': 'To do', Packing: 'Packing' };
 
 function context() {
   return {
-    today: realToday(), days: tripDays(), people: people(), categories: categories(),
+    me: S.settings.me || '', today: realToday(), days: tripDays(), people: people(), categories: categories(),
     plan: planAll().map((p) => ({ id: p.id, date: p.date, time: p.time, title: p.title, done: isPlanDone(p) })),
     items: allItems().map((i) => ({ id: i.id, list: i.list, item: i.item, done: isDone(i.id) })),
   };
@@ -26,7 +26,7 @@ function examples() {
   const today = realToday();
   const plans = planAll();
   const open = plans.find((p) => p.date === today && !isPlanDone(p)) || plans.find((p) => !isPlanDone(p));
-  return [open ? `Done ${open.title}` : 'Done Westminster Abbey', 'Spent 12 pounds on lunch', 'Add dinner at 7 tomorrow', 'Pack an umbrella', 'What’s next?'];
+  return [open ? `Done ${open.title}` : 'Done Westminster Abbey', 'Spent 12 pounds on lunch', 'Withdrew 100 pounds', 'How much cash?', 'Add dinner at 7 tomorrow', 'Pack an umbrella', 'What’s next?'];
 }
 
 export function commandSheet(initial = '') {
@@ -112,6 +112,46 @@ export function commandSheet(initial = '') {
       };
       run = save;
       out.replaceChildren(result('lists', 'violet', 'Add a checklist item', r.text, label, [btn('Add item', save, 'primary grow', 'check')]));
+      return;
+    }
+    if (r.kind === 'cash') {
+      const p = people();
+      const b = cashNow();
+      const open = () => { s.close(); go('money'); setTimeout(() => document.querySelector('.cash-card')?.scrollIntoView({ block: 'center' }), 60); };
+      run = open;
+      out.replaceChildren(result('cash', 'green', 'Cash in hand', p.map((n, i) => `${n} ${M.cashText(b.GBP[i])}`).join(' · '),
+        b.used.INR ? p.map((n, i) => `${n} ${M.cashText(b.INR[i], 'INR')}`).join(' · ') : (b.used.GBP ? `${M.cashText(b.GBP[0] + b.GBP[1])} together` : 'No cash entered yet.'), [btn('Open Money', open, 'soft grow')]));
+      return;
+    }
+    if (r.kind === 'cash-add' || r.kind === 'cash-count') {
+      const have = cashNow()[r.currency][personIndex(r.person)];
+      const cents = Math.round(r.amount * 100);
+      const count = r.kind === 'cash-count';
+      const delta = count ? cents - have : cents;
+      const save = async () => {
+        if (count && !delta) { finish(`${r.person}'s cash already matches`); return; }
+        const rec = { id: M.uid(), kind: count ? 'adjust' : 'add', person: r.person, amount: delta / 100, currency: r.currency, date: realToday(), note: count ? `Counted: ${M.cashText(cents, r.currency)}` : r.note, created: Date.now(), at: Date.now() };
+        await putCash(rec);
+        finish(count ? `${r.person}'s cash set to ${M.cashText(cents, r.currency)}` : `Cash added: ${M.cashText(cents, r.currency)} for ${r.person}`, () => putCash({ ...rec, deleted: true, at: Date.now() }));
+      };
+      run = save;
+      out.replaceChildren(result(count ? 'check' : 'plus', count ? 'amber' : 'green', count ? 'Count the cash' : 'Add cash', `${r.person}: ${M.cashText(cents, r.currency)}`,
+        count ? `Trip Hub has ${M.cashText(have, r.currency)}, so this corrects it by ${delta > 0 ? '+' : ''}${M.cashText(delta, r.currency)}.` : `${r.person} then has ${M.cashText(have + cents, r.currency)} in cash.${r.note ? ' ' + r.note + '.' : ''}`,
+        [btn(count ? 'Correct it' : 'Add cash', save, 'primary grow', 'check')]));
+      return;
+    }
+    if (r.kind === 'cash-give') {
+      const p = people();
+      const cents = Math.round(r.amount * 100);
+      const save = async () => {
+        const rec = { id: M.uid(), date: realToday(), city: '', category: M.SETTLEMENT, desc: 'Cash handed over', amount: r.amount, currency: r.currency, fx: r.currency === 'INR' ? fxRate() : undefined,
+          paidBy: r.from, method: cashMethod(), split: r.to === p[0] ? 'a' : 'b', note: '', created: Date.now(), at: Date.now(), by: S.settings.me || '' };
+        await putExpense(rec);
+        finish(`${r.from} gave ${r.to} ${M.cashText(cents, r.currency)} in cash`, () => putExpense({ ...rec, deleted: true, at: Date.now() }));
+      };
+      run = save;
+      out.replaceChildren(result('swap', 'blue', 'Hand over cash', `${r.from} to ${r.to}: ${M.cashText(cents, r.currency)}`,
+        `${r.to} then owes ${r.from} this amount, less whatever ${r.to} pays for you both.`, [btn('Hand over', save, 'primary grow', 'check')]));
       return;
     }
     if (r.kind === 'go') {

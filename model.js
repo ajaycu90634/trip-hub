@@ -90,6 +90,68 @@ export function rupees(pence, fx) {
   return `${v < 0 ? '−' : ''}₹${rest ? rest + ',' : ''}${last3}`;
 }
 
+/* ---------- cash in hand ---------- */
+
+/** Whether an expense was paid in cash, going by its payment method. */
+export const isCash = (e) => /cash/i.test(e?.method || '');
+/** Smallest units of an amount: pence or paise. */
+const minor = (n) => Math.round((Number(n) || 0) * 100);
+
+/**
+ * Every movement of cash, newest first. Cash comes in when someone adds it (what they started
+ * with, a cash machine, an exchange) or counts it and corrects the figure. It goes out when an
+ * expense is paid in cash. A payment between the two travellers made in cash moves it from one
+ * to the other.
+ * cash: records { id, kind: 'add' | 'adjust', person, amount, currency, date, note }
+ * Returns [{ id, source: 'cash' | 'expense', type: 'in' | 'out' | 'move' | 'adjust', person, to, amount, currency, date, title, at }]
+ * where amount is in pence or paise and is what changed for `person` (negative when it left them).
+ */
+export function cashLog(expenses = [], cash = [], people = []) {
+  const out = [];
+  const other = (name) => (name === people[1] ? people[0] : people[1]);
+  const who = (name) => (people.includes(name) ? name : people[0]);
+  for (const c of cash) {
+    if (!c || c.deleted) continue;
+    const amount = minor(c.amount);
+    if (!amount) continue;
+    out.push({ id: c.id, source: 'cash', type: c.kind === 'adjust' ? 'adjust' : 'in', person: who(c.person), to: '', amount, currency: c.currency === 'INR' ? 'INR' : 'GBP',
+      date: c.date || '', title: c.note || (c.kind === 'adjust' ? 'Counted the cash' : 'Cash added'), at: c.created || c.at || 0 });
+  }
+  for (const e of expenses) {
+    if (!e || e.deleted || !isCash(e)) continue;
+    const amount = minor(e.amount);
+    if (!amount) continue;
+    const base = { id: e.id, source: 'expense', person: who(e.paidBy), currency: e.currency === 'INR' ? 'INR' : 'GBP', date: e.date || '', at: e.created || e.at || 0 };
+    if (e.category === SETTLEMENT) out.push({ ...base, type: 'move', to: other(who(e.paidBy)), amount: -amount, title: `${who(e.paidBy)} gave ${other(who(e.paidBy))} cash` });
+    else out.push({ ...base, type: 'out', to: '', amount: -amount, title: e.desc || e.category || 'Cash payment' });
+  }
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
+}
+
+/**
+ * How much cash each traveller holds, in pence and in paise.
+ * Returns { GBP: [first, second], INR: [first, second], used: { GBP, INR } } where `used` says whether that currency has any cash at all.
+ */
+export function cashBalances(expenses = [], cash = [], people = []) {
+  const out = { GBP: [0, 0], INR: [0, 0], used: { GBP: false, INR: false } };
+  const at = (name) => (name === people[1] ? 1 : 0);
+  for (const m of cashLog(expenses, cash, people)) {
+    out.used[m.currency] = true;
+    out[m.currency][at(m.person)] += m.amount;
+    if (m.type === 'move') out[m.currency][at(m.to)] -= m.amount;
+  }
+  return out;
+}
+
+/** An amount in pence or paise as text: "£12.50" or "₹1,250". */
+export function cashText(minorUnits, currency = 'GBP') {
+  if (currency !== 'INR') return money(minorUnits);
+  const v = Math.round(minorUnits / 100);
+  const s = String(Math.abs(v));
+  const rest = s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+  return `${v < 0 ? '−' : ''}₹${rest ? rest + ',' : ''}${s.slice(-3)}`;
+}
+
 /* ---------- merging changes from the other phone ---------- */
 
 /** Last change wins, record by record. Records carry `id` and `at` (time of last change). */
