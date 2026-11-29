@@ -107,6 +107,81 @@ export function mergeRecords(local, incoming) {
   return { records: [...map.values()], changed };
 }
 
+/* ---------- the plan: the trip file's entries, plus what was added or changed on a phone ---------- */
+
+export const PLAN_KINDS = ['Sight', 'Food', 'Travel', 'Tour', 'Stay', 'Prep', 'Other'];
+
+/** An entry from the trip file has no id of its own, so it gets one from its day, time and title. */
+export const planId = (e) => 'p|' + (e.date || '') + '|' + (e.time || '') + '|' + slug(e.title || '');
+/** The tick for a plan entry is kept with the other ticks, under this id. */
+export const planCheckId = (id) => 'plan|' + id;
+/** A day's own details (its place name) are kept as a record under this id. */
+export const dayRecId = (date) => 'day|' + date;
+
+/**
+ * The plan as it should be shown. Entries from the trip file come first; a record with the same id
+ * replaces its entry (an edit) or hides it (a removal); other records are entries added on a phone.
+ * Sorted by day, then time. Untimed entries from the file keep their place; untimed additions go last.
+ */
+export function mergePlan(base = [], records = []) {
+  const recs = new Map();
+  for (const r of records || []) if (r && r.id != null && r.kind !== 'day') recs.set(r.id, r);
+  const out = [];
+  const used = new Set();
+  const lastTime = {};
+  (base || []).forEach((b, i) => {
+    let id = planId(b);
+    for (let n = 2; used.has(id); n++) id = planId(b) + '~' + n;
+    used.add(id);
+    if (b.time) lastTime[b.date] = b.time;
+    const r = recs.get(id);
+    if (r?.deleted) return;
+    const e = r ? { ...r, edited: true } : { ...b, id };
+    const moved = r && r.date !== b.date;
+    out.push({ ...e, _t: e.time || (moved ? '99:99' : lastTime[b.date] || '00:00'), _n: i });
+  });
+  for (const r of recs.values()) {
+    if (used.has(r.id) || r.deleted || !r.date) continue;
+    out.push({ ...r, custom: true, _t: r.time || '99:99', _n: 1e6 + (Number(r.created) || Number(r.at) || 0) / 1e9 });
+  }
+  out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a._t < b._t ? -1 : a._t > b._t ? 1 : a._n - b._n));
+  return out.map(({ _t, _n, ...e }) => e);
+}
+
+/** A new, empty trip made in the app instead of loaded from a file. */
+export function newTrip({ title, start, end, people = [] }) {
+  if (!start || !end) throw new Error('Choose the first and last day.');
+  const n = daysBetween(start, end);
+  if (n < 0) throw new Error('The last day is before the first day.');
+  if (n > 120) throw new Error('A trip can be up to 120 days long.');
+  const names = [0, 1].map((i) => String(people[i] || '').trim() || `Traveller ${i + 1}`);
+  if (names[0].toLowerCase() === names[1].toLowerCase()) throw new Error('The two travellers need different names.');
+  const t = emptyTrip();
+  t.meta.title = String(title || '').trim() || 'My trip';
+  t.meta.start = start;
+  t.meta.end = end;
+  t.meta.people = names;
+  t.meta.methods = [...names.map((p) => `${p} card`), 'Cash'];
+  t.days = buildDays(start, end);
+  return t;
+}
+
+/** A copy of the trip with a new name or new dates. Place names already given to days are kept. */
+export function retimeTrip(trip, { title, start, end }) {
+  if (!start || !end) throw new Error('Choose the first and last day.');
+  const n = daysBetween(start, end);
+  if (n < 0) throw new Error('The last day is before the first day.');
+  if (n > 120) throw new Error('A trip can be up to 120 days long.');
+  const t = structuredClone(trip);
+  t.meta.title = String(title || '').trim() || t.meta.title;
+  t.meta.start = start;
+  t.meta.end = end;
+  const cityByDate = {};
+  for (const d of trip.days || []) if (d.city) cityByDate[d.date] = d.city;
+  t.days = buildDays(start, end, cityByDate, t.stays || []);
+  return t;
+}
+
 /* ---------- CSV ---------- */
 
 export function toCSV(rows) {

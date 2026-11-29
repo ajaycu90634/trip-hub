@@ -1,7 +1,9 @@
 // Pieces several screens share: checklist rows, the day's timeline, the hotel card, icons by kind.
+import * as M from './model.js';
 import { h, icon, nowHM, toast } from './util.js';
-import { S, isDone, toggleCheck, removeItem, rerender, personIndex, people } from './store.js';
+import { isDone, isPlanDone, planFor, toggleCheck, removeItem, rerender, personIndex, people } from './store.js';
 import { card, avatar, iconChip, pill } from './ui.js';
+import { planSheet } from './planner.js';
 
 /** Icon and colour for a spending category, matched loosely so custom category names still work. */
 export function categoryIcon(name = '') {
@@ -41,6 +43,7 @@ function planIcon(it) {
     case 'Tour': return ['flag', 'orange'];
     case 'Food': return ['fork', 'pink'];
     case 'Prep': return ['check', 'slate'];
+    case 'Other': return ['pin', 'blue'];
     default:
       if (/flight|fly|land at|airport|terminal|take off|boarding/.test(t)) return ['plane', 'blue'];
       if (/train|rail|lner|station/.test(t)) return ['train', 'teal'];
@@ -76,9 +79,9 @@ export function checkRow(it) {
 
 /* ---------- the day's timeline ---------- */
 
-/** Which plan item is happening now and which comes next, by the phone's clock. */
+/** Which plan entry is happening now and which comes next, by the phone's clock. */
 export function nowAndNext(date) {
-  const items = (S.trip?.itinerary || []).filter((i) => i.date === date);
+  const items = planFor(date);
   const now = nowHM();
   let cur = -1;
   items.forEach((it, i) => { if (it.time && it.time <= now) cur = i; });
@@ -86,18 +89,32 @@ export function nowAndNext(date) {
   return { items, cur, next };
 }
 
+/**
+ * One day's plan. Tap an entry to change it; tap its circle to tick it as done.
+ * `live` marks what is on now and what is next, for the real current day.
+ */
 export function timeline(date, live = false) {
   const { items, cur, next } = nowAndNext(date);
-  if (!items.length) return h('p', { class: 'muted' }, 'Nothing planned for this day.');
+  if (!items.length) return h('p', { class: 'muted' }, 'Nothing planned for this day yet.');
   return h('ol', { class: 'timeline' }, items.map((it, i) => {
     const [name, tone] = planIcon(it);
-    return h('li', { class: 'tl' + (live && i < cur ? ' past' : '') + (live && i === cur ? ' now' : '') },
+    const done = isPlanDone(it);
+    const box = h('input', { type: 'checkbox', class: 'visually-hidden', checked: done, 'aria-label': `Done: ${it.title}` });
+    const li = h('li', { class: 'tl' + (done ? ' done' : '') + (live && i === cur ? ' now' : '') },
       h('span', { class: 'tl-time' }, it.time || ''),
       h('span', { class: 'tl-rail' }, iconChip(name, tone, 16)),
-      h('div', { class: 'tl-body' },
-        h('div', { class: 'tl-title' }, it.title, live && i === cur ? pill('Now', 'accent') : live && i === next ? pill('Next') : null),
-        it.details ? h('div', { class: 'tl-details' }, it.details) : null,
-        it.cost ? h('div', { class: 'tl-cost' }, `About £${it.cost} for two`) : null));
+      h('button', { type: 'button', class: 'tl-body', title: 'Change this plan', onclick: () => planSheet(it) },
+        h('span', { class: 'tl-title' }, it.title, live && i === cur && !done ? pill('Now', 'accent') : live && i === next ? pill('Next') : null),
+        it.details ? h('span', { class: 'tl-details' }, it.details) : null,
+        it.cost ? h('span', { class: 'tl-cost' }, `About £${it.cost} for two`) : null),
+      h('label', { class: 'tl-tick' }, box, h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check', 15))));
+    box.addEventListener('change', async () => {
+      li.classList.toggle('done', box.checked);
+      li.classList.add('just');
+      await toggleCheck(M.planCheckId(it.id), box.checked);
+      redrawSoon();
+    });
+    return li;
   }));
 }
 

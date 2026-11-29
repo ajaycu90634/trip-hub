@@ -1,13 +1,16 @@
 // The Today, Plan and Checklists screens.
 import * as M from './model.js';
 import { h, icon, fmtDate, isStandalone, isIOS, greeting, reducedMotion } from './util.js';
-import { S, people, fxRate, realToday, viewDate, isLive, phase, dayInfo, stayOn, allItems, isDone, itemsForDay, bookings, liveExpenses, saveSettings, addItem, rerender, go, onMount } from './store.js';
-import { card, cardHead, count, btn, pageHead, segmented, chipRow, ring, bar, avatar, iconChip, pill, dayStrip, empty, openSheet } from './ui.js';
+import { S, people, fxRate, realToday, viewDate, isLive, phase, dayInfo, tripDays, planAll, stayOn, allItems, isDone, itemsForDay, bookings, liveExpenses, saveSettings, addItem, rerender, go, onMount } from './store.js';
+import { card, cardHead, count, btn, pageHead, segmented, chipRow, ring, bar, avatar, iconChip, pill, dayStrip, empty, openSheet, actionRow } from './ui.js';
 import { checkRow, timeline, stayCard, nowAndNext } from './parts.js';
 import { expenseRow, expenseSheet, scanReceipt } from './expenses.js';
 import { bookingRow, addDocuments } from './documents.js';
 import { importFromPicker } from './data.js';
 import { setupSheet } from './syncui.js';
+import { syncSummary } from './sync.js';
+import { planSheet, daySheet, tripSheet, reviewSheet, planProgress } from './planner.js';
+import { guideSheet, fileHelpSheet, setupCard } from './guide.js';
 
 const dayMonth = { weekday: 'short', day: 'numeric', month: 'short' };
 const shortRange = (a, b) => `${fmtDate(a, dayMonth)} to ${fmtDate(b, dayMonth)} ${b.slice(0, 4)}`;
@@ -15,22 +18,27 @@ const doneOf = (list) => list.filter((i) => isDone(i.id)).length;
 
 /* ---------- shared blocks ---------- */
 
+/** The first screen, shown until this phone has a trip. The tab bar stays hidden until then. */
 export function welcome() {
-  const step = (n, title, text) => h('li', { class: 'step' }, h('span', { class: 'step-n' }, String(n)), h('div', null, h('div', { class: 'row-title' }, title), h('div', { class: 'row-sub' }, text)));
+  const sy = S.sync;
+  const tone = sy.state === 'error' ? 'red' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' ? 'amber' : 'green';
   return [
     pageHead('Welcome', 'Trip Hub'),
     h('section', { class: 'hero welcome' },
       h('span', { class: 'hero-badge' }, icon('pin', 30)),
       h('div', { class: 'hero-title' }, 'Your whole trip in your pocket'),
       h('div', { class: 'hero-sub' }, 'The plan, checklists, tickets and shared expenses in one place. Everything is kept on this phone, so it works with no signal.')),
-    card(cardHead('Get started'),
-      h('ol', { class: 'steps' },
-        isIOS() && !isStandalone() ? step(1, 'Add to your Home Screen', 'In Safari tap Share, then Add to Home Screen. Open Trip Hub from its icon before going on.') : null,
-        step(isIOS() && !isStandalone() ? 2 : 1, 'Load your trip', 'Choose the trip file from your iCloud Drive trip folder.'),
-        step(isIOS() && !isStandalone() ? 3 : 2, 'Add your tickets', 'Save booking PDFs and photos so they open offline.')),
-      btn('Load trip file', importFromPicker, 'primary wide', 'download'),
-      btn('Join with a setup code', () => setupSheet({ tab: 'code' }), 'soft wide', 'people'),
-      h('p', { class: 'muted small center' }, 'Already set up on the other phone? Its setup code brings the whole trip across.')),
+    isIOS() && !isStandalone() ? h('div', { class: 'notice' }, iconChip('share', 'blue', 18),
+      h('div', { class: 'grow' }, h('strong', null, 'First, add Trip Hub to your Home Screen. '), 'In Safari tap Share, then Add to Home Screen, and open it from the new icon. The Home Screen app keeps its own storage, so add the trip there.')) : null,
+    sy.on ? h('div', { class: 'notice' }, h('span', { class: 'sync-dot ' + tone, 'aria-hidden': 'true' }),
+      h('div', { class: 'grow' }, h('strong', null, 'Phone sync is on. '), tone === 'green' ? 'There is no trip in it yet. Add the trip below on either phone and it appears on both.' : syncSummary())) : null,
+    card(cardHead('Add your trip'),
+      h('ul', { class: 'rows' },
+        actionRow('download', 'blue', 'Load my trip file', 'A file ending in .trip.json, in your iCloud Drive trip folder.', importFromPicker),
+        actionRow('plan', 'green', 'Start a new trip here', 'Name it, set the dates, then build the plan day by day.', () => tripSheet()),
+        sy.on ? null : actionRow('people', 'violet', 'Join with a setup code', 'If the other phone has sync on, its code brings the whole trip across.', () => setupSheet({ tab: 'code' }))),
+      h('button', { type: 'button', class: 'link center', onclick: fileHelpSheet }, 'I cannot find my trip file')),
+    btn('How Trip Hub works', guideSheet, 'soft wide', 'info'),
   ];
 }
 
@@ -40,12 +48,6 @@ function whoCard() {
     cardHead('Who is using this phone?'),
     h('p', { class: 'muted small' }, 'New expenses start with this person as the payer.'),
     h('div', { class: 'who-pick' }, p.map((name, i) => h('button', { type: 'button', class: 'who-btn', onclick: async () => { S.settings.me = name; await saveSettings(); rerender(); } }, avatar(name, i, 'lg'), h('span', null, name)))));
-}
-
-function installHint() {
-  return h('div', { class: 'notice with-x' }, iconChip('share', 'blue', 18),
-    h('div', { class: 'grow' }, h('strong', null, 'Put Trip Hub on your Home Screen. '), 'In Safari tap Share, then Add to Home Screen. The Home Screen app keeps its own storage, so load your trip there.'),
-    h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Hide this tip', onclick: async () => { S.settings.hideInstall = true; await saveSettings(); rerender(); } }, icon('close', 16)));
 }
 
 function quickActions() {
@@ -87,10 +89,10 @@ export function viewToday() {
   if (S.settings.preview) out.push(h('div', { class: 'notice' }, iconChip('eye', 'amber', 18), h('div', { class: 'grow' }, `Previewing ${fmtDate(S.settings.preview)} as if it were today.`),
     h('button', { type: 'button', class: 'link', onclick: async () => { S.settings.preview = ''; S.viewDate = null; await saveSettings(); rerender(); } }, 'Stop')));
   // One-time prompts sit just under the main card, so the trip itself is the first thing seen.
-  const prompts = [!me ? whoCard() : null, !isStandalone() && isIOS() && !S.settings.hideInstall ? installHint() : null].filter(Boolean);
+  const prompts = [!me ? whoCard() : null, setupCard()].filter(Boolean);
 
   if (ph === 'none' || (ph === 'during' && !info)) {
-    out.push(...prompts, card(empty('calendar', 'The plan has no dates yet', 'Load the trip file, or the Itinerary table from the Numbers workbook.', btn('Load a file', importFromPicker, 'primary', 'download'))));
+    out.push(...prompts, card(empty('calendar', ph === 'none' ? 'The trip has no dates yet' : 'Today is not in the plan', 'Set the first and last day, then add what you plan to do.', btn('Set the trip dates', () => tripSheet(), 'primary', 'calendar'))));
     return out;
   }
   const body = ph === 'before' ? beforeTrip(t, today) : ph === 'after' ? afterTrip(t) : duringTrip(t, today, info);
@@ -137,7 +139,7 @@ function beforeTrip(t, today) {
 function duringTrip(t, today, info) {
   const live = isLive(today);
   const { items, cur, next } = nowAndNext(today);
-  const tomorrow = t.itinerary.find((i) => i.date > today);
+  const tomorrow = planAll().find((i) => i.date > today);
   let kicker, title, sub;
   if (cur >= 0) { kicker = 'Now'; title = items[cur].title; sub = items[cur].time ? `Since ${items[cur].time}` : ''; }
   else if (next >= 0) { kicker = 'First up'; title = items[next].title; sub = `At ${items[next].time}`; }
@@ -151,7 +153,8 @@ function duringTrip(t, today, info) {
       cur === items.length - 1 && tomorrow ? h('div', { class: 'hero-next' }, pill('Tomorrow'), h('span', null, `${tomorrow.time || ''} ${tomorrow.title}`.trim())) : null,
       h('div', { class: 'hero-progress' }, bar(info.day / t.days.length, 'on-hero'), h('span', null, `Day ${info.day} of ${t.days.length}`))),
     quickActions(),
-    card(cardHead('Today’s plan', h('button', { type: 'button', class: 'link', onclick: () => { S.viewDate = today; go('plan'); } }, 'All days')), timeline(today, live)),
+    card(cardHead('Today’s plan', h('button', { type: 'button', class: 'link', onclick: () => { S.viewDate = today; go('plan'); } }, 'All days')), planTally(today), timeline(today, live),
+      btn('Add to today', () => planSheet({ date: today }), 'soft wide', 'plus')),
   ];
   const list = itemsForDay(info);
   if (list.length) out.push(checklistCard('Today’s checklist', list));
@@ -164,9 +167,13 @@ function duringTrip(t, today, info) {
 
 function afterTrip(t) {
   const sum = M.summarize(S.expenses, people());
+  const prog = planProgress();
   return [
     h('section', { class: 'hero' }, h('div', { class: 'hero-kicker' }, 'Trip complete'),
       h('div', { class: 'hero-title' }, M.money(sum.spent)), h('div', { class: 'hero-sub' }, `About ${M.rupees(sum.spent, fxRate())} · ${M.settlementText(sum, people())}`)),
+    prog.total ? card(h('div', { class: 'summary' }, ring(prog.done, prog.total, { size: 76, stroke: 8, tone: 'green', label: 'Plan' }),
+      h('div', { class: 'grow' }, h('div', { class: 'summary-big' }, `${prog.done} of ${prog.total} plans done`), h('div', { class: 'muted small' }, 'See what you managed and what you missed.'))),
+      btn('Did we do it all?', reviewSheet, 'soft wide', 'lists')) : null,
     btn('Open the money summary', () => go('money'), 'primary wide', 'money'),
     btn('Look back at the plan', () => { S.viewDate = t.meta.end; go('plan'); }, 'soft wide', 'plan'),
   ];
@@ -174,11 +181,18 @@ function afterTrip(t) {
 
 /* ---------- Plan ---------- */
 
+/** "3 of 7 done" for one day, with a thin bar. Nothing when the day has no plans. */
+function planTally(date) {
+  const { done, total } = planProgress(date);
+  if (!total) return null;
+  return h('div', { class: 'tally' }, bar(done / total, 'green'), h('span', null, done === total ? 'All done' : `${done} of ${total} done`));
+}
+
 function infoSheet() {
   const t = S.trip;
-  const est = t.itinerary.reduce((a, i) => a + (Number(i.cost) || 0), 0);
+  const est = planAll().reduce((a, i) => a + (Number(i.cost) || 0), 0);
   openSheet('Good to know', [
-    t.info?.length ? h('dl', { class: 'facts' }, t.info.map((i) => [h('dt', null, i.label), h('dd', null, i.value)])) : h('p', { class: 'muted' }, 'No notes in this trip file.'),
+    t.info?.length ? h('dl', { class: 'facts' }, t.info.map((i) => [h('dt', null, i.label), h('dd', null, i.value)])) : h('p', { class: 'muted' }, 'Trips loaded from a trip file can carry notes here, such as emergency numbers and how to get around.'),
     est ? h('p', { class: 'muted small' }, `Planned activities and transport come to about £${est} for two, before hotels and flights.`) : null,
   ]);
 }
@@ -189,9 +203,10 @@ function dayPage(d, total) {
   const leaving = t.stays.find((s) => s.to === d.date);
   const list = itemsForDay(d);
   return [
-    h('header', { class: 'day-head' }, h('div', { class: 'eyebrow' }, `Day ${d.day} of ${total}${d.city ? ' · ' + d.city : ''}`),
+    h('header', { class: 'day-head' },
+      h('button', { type: 'button', class: 'eyebrow day-edit', 'aria-label': `Day ${d.day}${d.city ? ', ' + d.city : ''}. Change the place name`, onclick: () => daySheet(d) }, `Day ${d.day} of ${total}${d.city ? ' · ' + d.city : ' · Add a place'}`, icon('edit', 12)),
       h('h2', null, fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' }), d.date === realToday() ? pill('Today', 'accent') : null)),
-    card(timeline(d.date, isLive(d.date))),
+    card(planTally(d.date), timeline(d.date, isLive(d.date)), btn('Add to this day', () => planSheet({ date: d.date }), 'soft wide', 'plus')),
     list.length ? checklistCard('Checklist', list) : null,
     stay || leaving ? stayCard(stay, leaving) : null,
     spendCard(d.date),
@@ -200,8 +215,8 @@ function dayPage(d, total) {
 
 export function viewPlan() {
   if (!S.trip) return welcome();
-  const days = S.trip.days;
-  if (!days.length) return [pageHead(null, 'Plan'), card(empty('plan', 'No days in the plan yet', 'Load the trip file, or the Itinerary table from the Numbers workbook.', btn('Load a file', importFromPicker, 'primary', 'download')))];
+  const days = tripDays();
+  if (!days.length) return [pageHead(null, 'Plan'), card(empty('plan', 'No days in the plan yet', 'Set the first and last day of the trip, then add what you plan to do.', btn('Set the trip dates', () => tripSheet(), 'primary', 'calendar')))];
   const cur = viewDate();
   const index = (date) => Math.max(0, days.findIndex((d) => d.date === date));
   const pager = h('div', { class: 'pager' }, days.map((d) => h('section', { class: 'page', 'data-date': d.date, 'data-scroll-key': 'plan-' + d.date, 'aria-label': fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' }) }, dayPage(d, days.length))));
@@ -218,7 +233,9 @@ export function viewPlan() {
   onMount(() => { S.viewDate = cur; pager.scrollLeft = index(cur) * pager.clientWidth; strip.select(cur, false); });
   return [
     h('header', { class: 'page-head with-action' }, h('h1', null, 'Plan'),
-      h('button', { type: 'button', class: 'chip', onclick: infoSheet }, icon('info', 16), 'Good to know')),
+      h('span', { class: 'head-chips' },
+        h('button', { type: 'button', class: 'chip', onclick: reviewSheet }, icon('lists', 16), 'Review'),
+        S.trip.info?.length ? h('button', { type: 'button', class: 'chip', onclick: infoSheet }, icon('info', 16), 'Info') : null)),
     strip, pager,
   ];
 }
@@ -272,8 +289,8 @@ export function viewLists() {
     return out;
   }
 
-  const days = S.trip.days;
-  if (!days.length) { out.push(card(empty('calendar', 'No days yet', 'Load the trip file to see a checklist for each day.'))); return out; }
+  const days = tripDays();
+  if (!days.length) { out.push(card(empty('calendar', 'No days yet', 'Set the trip dates to get a checklist for each day.'))); return out; }
   const cur = viewDate();
   const d = days.find((x) => x.date === cur) || days[0];
   const list = itemsForDay(d).filter(mine);

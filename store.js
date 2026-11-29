@@ -4,19 +4,19 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { todayISO } from './util.js';
 
-export const APP_VERSION = '2.1';
+export const APP_VERSION = '2.2';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
-const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false });
+const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
 const blankSync = () => ({ on: false, state: 'off', kind: '', message: '', repo: '', lastOk: 0, pending: false });
 
 export const S = {
   trip: null,
   settings: blankSettings(),
-  expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [],
+  expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [],
   tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
   listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
-  persisted: null, usage: null, updateReady: null, updating: false,
+  persisted: null, usage: null, updateReady: null, updating: false, build: null, updateState: '',
   sync: blankSync(),   // what the Settings screen shows about sync; the access token is never kept here
 };
 
@@ -55,7 +55,13 @@ export const categories = () => S.trip?.meta.categories || M.emptyTrip().meta.ca
 export const methods = () => S.trip?.meta.methods || M.emptyTrip().meta.methods;
 export const liveExpenses = () => S.expenses.filter((e) => !e.deleted);
 export const liveDocs = () => S.docs.filter((d) => !d.deleted);
-export const dayInfo = (date) => S.trip?.days.find((d) => d.date === date) || null;
+/** The days of the trip, with any place name given to a day on a phone. */
+export const tripDays = () => (S.trip?.days || []).map((d) => { const o = S.plan.get(M.dayRecId(d.date)); return o && !o.deleted ? { ...d, city: o.city || '' } : d; });
+export const dayInfo = (date) => tripDays().find((d) => d.date === date) || null;
+/** The whole plan: the trip file's entries with changes made on the phones, in order. */
+export const planAll = () => M.mergePlan(S.trip?.itinerary, [...S.plan.values()]);
+export const planFor = (date) => planAll().filter((e) => e.date === date);
+export const isPlanDone = (entry) => !!S.checks.get(M.planCheckId(entry.id))?.done;
 export const stayOn = (date) => S.trip?.stays.find((s) => s.from <= date && date < s.to) || null;
 
 export function phase(date) {
@@ -104,8 +110,8 @@ export function bothAmounts(e) {
 /* ---------- changing ---------- */
 
 export async function load() {
-  const [trip, settings, expenses, checks, items, edits, docs] = await Promise.all([
-    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'),
+  const [trip, settings, expenses, checks, items, edits, docs, plan] = await Promise.all([
+    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'),
   ]);
   S.trip = trip || null;
   if (settings) Object.assign(S.settings, settings);
@@ -114,6 +120,7 @@ export async function load() {
   S.items = items;
   S.edits = new Map(edits.map((e) => [e.id, e]));
   S.docs = docs;
+  S.plan = new Map(plan.map((p) => [p.id, p]));
 }
 
 export async function saveSettings() { await DB.kvSet('settings', S.settings); }
@@ -149,6 +156,34 @@ export async function putExpense(rec) {
 export async function putBookingEdit(rec) {
   S.edits.set(rec.id, rec);
   await DB.put('bookings', rec);
+  touch();
+}
+
+/** Adds a plan entry, or saves a change to one. An entry from the trip file keeps its id, so the change replaces it. */
+export async function savePlanEntry(entry) {
+  const rec = {
+    id: entry.id || M.uid(), date: entry.date, time: entry.time || '', title: String(entry.title || '').trim(),
+    details: String(entry.details || '').trim(), type: entry.type || 'Other', cost: Number(entry.cost) || 0,
+    created: entry.created || Date.now(), at: Date.now(),
+  };
+  S.plan.set(rec.id, rec);
+  await DB.put('plan', rec);
+  touch();
+  return rec;
+}
+
+export async function removePlanEntry(entry) {
+  const rec = { id: entry.id, date: entry.date, title: entry.title, deleted: true, at: Date.now() };
+  S.plan.set(rec.id, rec);
+  await DB.put('plan', rec);
+  touch();
+}
+
+/** The place name shown for one day of the trip. */
+export async function setDayCity(date, city) {
+  const rec = { id: M.dayRecId(date), kind: 'day', date, city: String(city || '').trim(), at: Date.now() };
+  S.plan.set(rec.id, rec);
+  await DB.put('plan', rec);
   touch();
 }
 
@@ -208,6 +243,6 @@ export async function askToKeep() {
 
 export async function wipeAll() {
   await DB.wipe();
-  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [], viewDate: null, sync: blankSync() });
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [], viewDate: null, sync: blankSync() });
   for (const fn of wipeListeners) fn();
 }

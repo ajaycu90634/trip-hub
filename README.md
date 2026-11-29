@@ -3,7 +3,8 @@
 A small web app for two people travelling together. It keeps the trip plan, checklists,
 tickets and shared expenses on the phone, so it works with no signal.
 
-- **Plan**: a day-by-day timeline you swipe through.
+- **Plan**: a day-by-day timeline you swipe through. Add or change plans, tick each one when
+  it is done, and review what you managed. A trip can be loaded from a file or started in the app.
 - **Checklists**: things to do before leaving, packing, and a list for each day.
 - **Bookings and files**: booking references, with PDFs and photos that open offline.
 - **Money**: who paid, who owes whom, and totals in two currencies. A photo of a receipt

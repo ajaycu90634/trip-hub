@@ -119,6 +119,13 @@ export function actionRow(iconName, tone, title, sub, run, danger = false) {
     iconChip(iconName, tone, 18), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, title), sub ? h('div', { class: 'row-sub' }, sub) : null), h('span', { class: 'chev' }, icon('right', 18))));
 }
 
+/** A row with an on/off switch. */
+export function toggleRow(title, sub, value, onChange) {
+  const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!value), 'aria-label': title,
+    onclick: () => { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); onChange(on); } }, h('span', { 'aria-hidden': 'true' }));
+  return h('div', { class: 'toggle-row' }, h('div', { class: 'grow' }, h('div', { class: 'row-title' }, title), sub ? h('div', { class: 'row-sub' }, sub) : null), sw);
+}
+
 export const empty = (iconName, title, text, action) => h('div', { class: 'empty' },
   h('span', { class: 'empty-icon' }, icon(iconName, 30)), h('h2', null, title), text ? h('p', null, text) : null, action || null);
 

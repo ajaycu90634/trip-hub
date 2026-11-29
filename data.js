@@ -1,12 +1,14 @@
 // Getting data in and out: the trip file, tables from Numbers, the other phone's changes, backups.
 import * as DB from './db.js';
 import * as M from './model.js';
-import { h, toast, todayISO, pickFiles, shareFile, b64encode, b64decode } from './util.js';
+import { h, toast, todayISO, pickFiles, shareFile, b64encode, b64decode, isIOS } from './util.js';
 import { S, people, liveDocs, setTrip, saveSettings, askToKeep, refreshStorage, rerender, go, wipeAll, touch } from './store.js';
 import { openSheet, askConfirm } from './ui.js';
 
 export async function importFromPicker() {
-  const files = await pickFiles({ multiple: true, accept: '.json,.csv,application/json,text/csv,text/comma-separated-values' });
+  // On an iPhone the picker greys out anything it does not recognise as one of the listed kinds,
+  // and a trip file in iCloud Drive is not always recognised. So there it offers every file.
+  const files = await pickFiles({ multiple: true, accept: isIOS() ? '' : '.json,.csv,application/json,text/csv,text/comma-separated-values' });
   if (files.length) await importFiles(files);
 }
 
@@ -77,6 +79,7 @@ export async function mergeBackup(b) {
   await mergeInto('checks', [...S.checks.values()], b.checks, ['tick', 'ticks'], (r) => { S.checks = new Map(r.map((c) => [c.id, c])); });
   await mergeInto('items', S.items, b.items, ['checklist item', 'checklist items'], (r) => { S.items = r; });
   await mergeInto('bookings', [...S.edits.values()], b.bookings, ['booking update', 'booking updates'], (r) => { S.edits = new Map(r.map((e) => [e.id, e])); });
+  await mergeInto('plan', [...S.plan.values()], b.plan, ['plan change', 'plan changes'], (r) => { S.plan = new Map(r.map((e) => [e.id, e])); });
   let docCount = 0;
   for (const meta of b.docs || []) {
     const cur = S.docs.find((d) => d.id === meta.id);
@@ -97,13 +100,13 @@ export async function mergeBackup(b) {
   return { summary: parts.length ? 'Added ' + parts.join(', ') : 'Nothing new', count: count + docCount };
 }
 
-/** Everything the other phone needs, without files: the plan, expenses, ticks, items, booking details. */
+/** Everything the other phone needs, without files: the plan and changes to it, expenses, ticks, items, booking details. */
 export function buildSnapshot() {
   return {
     format: 'triphub-backup', version: 1, exportedAt: Date.now(), from: S.settings.me || '',
     trip: S.trip, tripAt: S.settings.tripAt || 0,
     shared: S.settings.fx ? { fx: { value: S.settings.fx, at: S.settings.fxAt || 1 } } : {},
-    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()],
+    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()], plan: [...S.plan.values()],
   };
 }
 

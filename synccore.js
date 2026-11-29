@@ -77,7 +77,7 @@ export function signature(s) {
   return [
     'trip:' + (s?.trip ? Number(s.tripAt) || 0 : 'none'),
     'fx:' + (Number(s?.shared?.fx?.at) || 0),
-    part(s?.expenses), part(s?.checks), part(s?.items), part(s?.bookings),
+    part(s?.expenses), part(s?.checks), part(s?.items), part(s?.bookings), part(s?.plan),
   ].join('|');
 }
 

@@ -1,13 +1,15 @@
 // The Bookings and files, Money and Settings screens.
 import * as M from './model.js';
 import { h, icon, fmtDate, fmtBytes, toast, isStandalone } from './util.js';
-import { S, APP_VERSION, DOC_CATEGORIES, people, fxRate, bookings, liveDocs, liveExpenses, saveSettings, setRate, askToKeep, rerender, go } from './store.js';
-import { card, cardHead, count, btn, field, group, pageHead, segmented, chipRow, bar, avatar, iconChip, empty, actionRow as action } from './ui.js';
+import { S, APP_VERSION, DOC_CATEGORIES, people, fxRate, bookings, liveDocs, liveExpenses, planAll, isPlanDone, saveSettings, setRate, askToKeep, rerender, go } from './store.js';
+import { card, cardHead, count, btn, field, group, pageHead, segmented, chipRow, bar, avatar, iconChip, pill, empty, toggleRow, actionRow as action } from './ui.js';
 import { categoryIcon } from './parts.js';
 import { expenseRow, expenseSheet, settleSheet, scanReceipt } from './expenses.js';
 import { bookingRow, docRow, bookingSheet, addDocuments } from './documents.js';
 import { importFromPicker, exportBackup, exportCSV, eraseAll } from './data.js';
-import { applyUpdate, checkForUpdate } from './swclient.js';
+import { applyUpdate, checkForUpdate, autoUpdate, setAutoUpdate } from './swclient.js';
+import { tripSheet } from './planner.js';
+import { guideSheet } from './guide.js';
 import { welcome } from './views.js';
 import { syncCard } from './syncui.js';
 
@@ -123,6 +125,28 @@ export function viewMoney() {
 
 /* ---------- Settings ---------- */
 
+/** Which version this phone runs, whether it looks for new ones on its own, and a button to look now. */
+function updateCard() {
+  const b = S.build;
+  const st = S.updateState;
+  const busy = st === 'checking' || st === 'fetching';
+  const at = S.settings.updateChecked;
+  const sameDay = at && new Date(at).toDateString() === new Date().toDateString();
+  const when = !at ? 'Not yet' : (sameDay ? 'Today, ' : '') + new Date(at).toLocaleString('en-GB', sameDay ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const status = st === 'checking' ? 'Checking for a new version…' : st === 'fetching' ? 'Fetching the new version…' : S.updateReady ? 'A new version is ready to install.'
+    : st === 'latest' ? 'You have the latest version.' : st === 'failed' ? 'Could not check. Are you online?' : '';
+  const build = b ? `${String(b.version).slice(0, 7)}${b.built ? ' · ' + fmtDate(b.built, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}` : navigator.serviceWorker?.controller ? 'Shown after the next update' : 'Not saved for offline use yet';
+  return card(cardHead('App version', S.updateReady ? pill('Update ready', 'accent') : null),
+    h('dl', { class: 'facts' },
+      h('dt', null, 'Version'), h('dd', null, `Trip Hub ${APP_VERSION}`),
+      h('dt', null, 'Build'), h('dd', null, build),
+      h('dt', null, 'Last checked'), h('dd', null, when)),
+    toggleRow('Check for updates automatically', autoUpdate() ? 'Looks for a new version when the app opens, and tells you when one is ready.' : 'Off. The app stays on this version until you tap Check now.', autoUpdate(), setAutoUpdate),
+    status ? h('p', { class: 'small update-status', 'aria-live': 'polite' }, status) : null,
+    S.updateReady ? btn('Install the new version', applyUpdate, 'primary wide', 'download')
+      : h('button', { type: 'button', class: 'btn soft wide', disabled: busy, onclick: () => checkForUpdate() }, icon('refresh', 19), busy ? 'Checking…' : 'Check now'));
+}
+
 export function viewSettings() {
   const p = people();
   const t = S.trip;
@@ -131,15 +155,22 @@ export function viewSettings() {
   if (S.updateReady) out.push(h('div', { class: 'notice' }, iconChip('refresh', 'blue', 18), h('div', { class: 'grow' }, 'A new version of Trip Hub is ready.'), h('button', { type: 'button', class: 'link', onclick: applyUpdate }, 'Update')));
 
   out.push(card(cardHead('This phone'),
-    group('Who is using it?', segmented(p.map((n, i) => [n, [avatar(n, i, 'xs'), n]]), S.settings.me, async (v) => { S.settings.me = v; await saveSettings(); })),
+    t ? group('Who is using it?', segmented(p.map((n, i) => [n, [avatar(n, i, 'xs'), n]]), S.settings.me, async (v) => { S.settings.me = v; await saveSettings(); })) : null,
     field('Rupees per pound', h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '1', step: '0.01', value: fxRate(), onchange: async (e) => { await setRate(e.target.value); toast('Rate saved'); } }),
       'Used for every rupee figure, on both phones when sync is on. Set it to what your card charges, including its foreign-currency fee.')));
 
+  const plan = t ? planAll() : [];
   out.push(card(cardHead('Trip plan'),
-    t ? h('p', { class: 'muted small' }, `${t.meta.title}: ${fmtDate(t.meta.start, { day: 'numeric', month: 'short' })} to ${fmtDate(t.meta.end, { day: 'numeric', month: 'short', year: 'numeric' })}. ${t.itinerary.length} plan items and ${t.checklists.length} checklist items.`) : h('p', { class: 'muted small' }, 'No trip loaded yet.'),
-    h('ul', { class: 'rows' }, action('download', 'blue', t ? 'Update the plan from a file' : 'Load trip file', 'The trip file, or tables saved from Numbers as CSV. Your ticks, expenses and files are kept.', importFromPicker))));
+    t ? h('p', { class: 'muted small' }, `${t.meta.title}: ${t.meta.start ? `${fmtDate(t.meta.start, { day: 'numeric', month: 'short' })} to ${fmtDate(t.meta.end, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'no dates yet'}. ${plan.length} ${plan.length === 1 ? 'plan' : 'plans'}, ${plan.filter(isPlanDone).length} done.`) : h('p', { class: 'muted small' }, 'No trip on this phone yet.'),
+    h('ul', { class: 'rows' },
+      t ? action('edit', 'green', 'Trip name and dates', '', () => tripSheet()) : action('plan', 'green', 'Start a new trip here', 'Name it, set the dates, then build the plan.', () => tripSheet()),
+      action('download', 'blue', t ? 'Update the plan from a file' : 'Load my trip file', 'The trip file, or tables saved from Numbers as CSV. Your ticks, expenses and files are kept.', importFromPicker),
+      action('info', 'slate', 'How Trip Hub works', '', guideSheet),
+      S.settings.hideSetup ? action('check', 'slate', 'Show the setting-up list again', 'On the Today screen.', async () => { S.settings.hideSetup = false; await saveSettings(); go('today'); }) : null)));
 
   out.push(syncCard());
+
+  out.push(updateCard());
 
   out.push(card(cardHead('Backup'),
     h('ul', { class: 'rows' },
@@ -170,7 +201,6 @@ export function viewSettings() {
   out.push(card(cardHead('About'),
     h('p', { class: 'muted small' }, `Trip Hub ${APP_VERSION}. Everything is stored on this phone, and receipt photos are read on the phone itself. Nothing is sent anywhere unless you turn on sync, which sends only a locked copy of your trip data to your own private storage.`),
     h('ul', { class: 'rows' },
-      action('refresh', 'slate', 'Check for a new version', '', checkForUpdate),
       action('trash', 'red', 'Erase everything on this phone', 'The plan, ticks, expenses and every file.', eraseAll, true))));
   return out;
 }

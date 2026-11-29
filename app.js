@@ -7,6 +7,7 @@ import { viewToday, viewPlan, viewLists } from './views.js';
 import { viewDocs, viewMoney, viewSettings } from './views2.js';
 import { expenseSheet, scanReceipt } from './expenses.js';
 import { addDocuments, bookingSheet } from './documents.js';
+import { planSheet, listItemSheet } from './planner.js';
 import { importFiles } from './data.js';
 import { registerSW } from './swclient.js';
 import { startSync, onSyncStatus, connectWithCode, runSync, setupCode } from './sync.js';
@@ -32,6 +33,7 @@ function onScroll() {
 /** Moves to a tab. The tab bar restores where you were; links inside a screen start at the top. */
 function go(tab, { restore = false } = {}) {
   const view = $('#view');
+  if (!S.trip && tab !== 'settings') tab = 'today'; // nothing else to show before a trip exists
   if (tab === S.tab) {
     if (restore) view.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
     else render({ top: true });
@@ -60,8 +62,10 @@ function paintChrome() {
   // A small dot on the button shows sync at a glance: green up to date, amber waiting, red needs attention.
   const sy = S.sync;
   meBtn.dataset.sync = !sy.on || inSettings ? '' : sy.state === 'error' ? 'error' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' ? 'waiting' : 'ok';
+  // Until this phone has a trip there is one setup screen, so the tab bar would only repeat it.
+  $('#dock').hidden = !S.trip;
   $('#fab').hidden = !S.trip || inSettings;
-  $('#dock').classList.toggle('solo', !S.trip || inSettings);
+  $('#dock').classList.toggle('solo', inSettings);
 }
 
 function render({ nav = false, top = false } = {}) {
@@ -82,13 +86,15 @@ function render({ nav = false, top = false } = {}) {
   else paint();
 }
 
-/** The + button: the four things people add most. */
+/** The + button: the things people add most. */
 function quickAdd() {
   const tile = (label, sub, name, tone, run) => h('button', { type: 'button', class: 'tilebtn', onclick: () => { s.close(); run(); } },
     iconChip(name, tone, 24), h('span', { class: 'row-title' }, label), h('span', { class: 'row-sub' }, sub));
   const s = openSheet('Add', [h('div', { class: 'tilegrid' },
     tile('Scan receipt', 'A photo fills in the amount', 'camera', 'blue', () => scanReceipt()),
     tile('Add expense', 'Type it in yourself', 'plus', 'green', () => expenseSheet({})),
+    tile('Add to plan', 'Something to do or see', 'plan', 'teal', () => planSheet({})),
+    tile('Checklist item', 'To do, packing or a day', 'lists', 'pink', () => listItemSheet()),
     tile('Add files', 'Tickets and confirmations', 'clip', 'violet', () => addDocuments({})),
     tile('Add booking', 'Something new to book', 'ticket', 'amber', () => bookingSheet(null)))]);
 }
@@ -114,7 +120,8 @@ async function boot() {
     paintChrome();
     const a = document.activeElement;
     const typing = a && a.closest?.('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-    if (S.tab === 'settings' && !typing) render();
+    // The first screen also shows whether sync is connected.
+    if ((S.tab === 'settings' || !S.trip) && !typing) render();
   });
   startSync();
 }
