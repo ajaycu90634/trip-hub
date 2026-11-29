@@ -1,0 +1,310 @@
+// Pure trip logic: money maths, merging two phones' changes, and reading tables exported from Numbers.
+// No browser APIs here, so it can be tested with `node --test`.
+
+export const SETTLEMENT = 'Settlement';
+
+export function uid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+export function slug(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+}
+
+export const checkId = (list, item) => slug(list) + '|' + slug(item);
+
+/* ---------- money ---------- */
+
+/** Amount of an expense in GBP pence. INR amounts use the rate saved with the expense. */
+export function gbpPence(e) {
+  const amount = Number(e.amount) || 0;
+  if (e.currency === 'INR') {
+    const fx = Number(e.fx) || 0;
+    return fx > 0 ? Math.round((amount / fx) * 100) : 0;
+  }
+  return Math.round(amount * 100);
+}
+
+/** Percentage of an expense that belongs to the first traveller. */
+export function firstPct(e) {
+  if (e.split === 'a') return 100;
+  if (e.split === 'b') return 0;
+  if (e.split === 'custom') return Math.min(100, Math.max(0, Number(e.aPct) || 0));
+  return 50;
+}
+
+/** Each traveller's share of an expense, in pence. The two always add up to the total. */
+export function sharePence(e) {
+  const total = gbpPence(e);
+  const a = Math.round((total * firstPct(e)) / 100);
+  return [a, total - a];
+}
+
+export function summarize(expenses, people) {
+  const out = {
+    count: 0, spent: 0, paid: [0, 0], share: [0, 0],
+    byCategory: {}, byMethod: {}, byCity: {}, byDate: {},
+  };
+  const add = (obj, key, v) => { obj[key || 'Other'] = (obj[key || 'Other'] || 0) + v; };
+  for (const e of expenses) {
+    if (e.deleted) continue;
+    const total = gbpPence(e);
+    const [a, b] = sharePence(e);
+    const payer = e.paidBy === people[1] ? 1 : 0;
+    out.paid[payer] += total;
+    out.share[0] += a;
+    out.share[1] += b;
+    if (e.category === SETTLEMENT) continue;
+    out.count += 1;
+    out.spent += total;
+    add(out.byCategory, e.category, total);
+    add(out.byMethod, e.method, total);
+    add(out.byCity, e.city, total);
+    add(out.byDate, e.date, total);
+  }
+  // Positive: the second traveller owes the first. Negative: the first owes the second.
+  out.net = out.paid[0] - out.share[0];
+  return out;
+}
+
+export function settlementText(summary, people) {
+  if (summary.net === 0) return 'All settled up';
+  const [from, to] = summary.net > 0 ? [people[1], people[0]] : [people[0], people[1]];
+  return `${from} owes ${to} ${money(Math.abs(summary.net))}`;
+}
+
+export function money(pence, symbol = '£') {
+  const neg = pence < 0;
+  const v = Math.abs(Math.round(pence));
+  const whole = Math.floor(v / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${neg ? '−' : ''}${symbol}${whole}.${String(v % 100).padStart(2, '0')}`;
+}
+
+export function rupees(pence, fx) {
+  const v = Math.round((pence / 100) * (Number(fx) || 0));
+  // Indian digit grouping: 1,23,456
+  const s = String(Math.abs(v));
+  const last3 = s.slice(-3);
+  const rest = s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+  return `${v < 0 ? '−' : ''}₹${rest ? rest + ',' : ''}${last3}`;
+}
+
+/* ---------- merging changes from the other phone ---------- */
+
+/** Last change wins, record by record. Records carry `id` and `at` (time of last change). */
+export function mergeRecords(local, incoming) {
+  const map = new Map(local.map((r) => [r.id, r]));
+  const changed = [];
+  for (const r of incoming || []) {
+    if (!r || r.id == null) continue;
+    const cur = map.get(r.id);
+    if (!cur || (Number(r.at) || 0) > (Number(cur.at) || 0)) {
+      map.set(r.id, r);
+      changed.push(r);
+    }
+  }
+  return { records: [...map.values()], changed };
+}
+
+/* ---------- CSV ---------- */
+
+export function toCSV(rows) {
+  const cell = (v) => {
+    const s = v == null ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+export function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = '', quoted = false, i = 0;
+  const s = text.replace(/^﻿/, '');
+  // Numbers exports with commas or, in some regions, semicolons.
+  const firstLine = s.split(/\r?\n/, 1)[0] || '';
+  const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+  while (i < s.length) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"') {
+        if (s[i + 1] === '"') { cell += '"'; i += 2; continue; }
+        quoted = false; i++; continue;
+      }
+      cell += c; i++; continue;
+    }
+    if (c === '"') { quoted = true; i++; continue; }
+    if (c === sep) { row.push(cell); cell = ''; i++; continue; }
+    if (c === '\r') { i++; continue; }
+    if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; continue; }
+    cell += c; i++;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (y, m, d) => {
+  y = Number(y); m = Number(m); d = Number(d);
+  if (y < 100) y += 2000;
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+  return `${y}-${pad(m)}-${pad(d)}`;
+};
+
+/** Reads the date styles Numbers produces. Numeric dates are read day first, as in India and the UK. */
+export function parseDate(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(m[1], m[2], m[3]);
+  m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+  if (m) return iso(m[3], m[2], m[1]);
+  m = s.match(/(\d{1,2})(?:st|nd|rd|th)?[\s\-]+([A-Za-z]{3,})\.?,?[\s\-]+(\d{2,4})/);
+  if (m) { const mo = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(m[3], mo + 1, m[1]); }
+  m = s.match(/([A-Za-z]{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/);
+  if (m) { const mo = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(m[3], mo + 1, m[2]); }
+  return '';
+}
+
+export function parseTime(v) {
+  const s = String(v ?? '').trim();
+  const m = s.match(/(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([AaPp])?\.?[Mm]?\.?/);
+  if (!m) return '';
+  let h = Number(m[1]);
+  const ap = (m[3] || '').toLowerCase();
+  if (ap === 'p' && h < 12) h += 12;
+  if (ap === 'a' && h === 12) h = 0;
+  if (h > 23 || Number(m[2]) > 59) return '';
+  return `${pad(h)}:${m[2]}`;
+}
+
+export function parseNumber(v) {
+  const s = String(v ?? '').replace(/[^0-9.\-]/g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+const TABLES = {
+  itinerary: { need: ['date', 'activity'], cols: { date: 'date', day: 'day', city: 'city', time: 'time', activity: 'title', details: 'details', type: 'type', 'est. cost (£)': 'cost', 'est. cost': 'cost', cost: 'cost' } },
+  checklists: { need: ['list', 'item'], cols: { list: 'list', date: 'date', item: 'item', owner: 'owner', done: 'done' } },
+  bookings: { need: ['item', 'status'], cols: { type: 'type', item: 'item', provider: 'provider', date: 'date', status: 'status', 'booking ref': 'ref', ref: 'ref', 'amount (£)': 'amount', amount: 'amount', notes: 'notes' } },
+  stays: { need: ['hotel', 'city'], cols: { from: 'from', to: 'to', city: 'city', hotel: 'hotel', address: 'address', notes: 'notes' } },
+  budget: { need: ['category', 'budget (£)'], cols: { category: 'category', 'budget (£)': 'amount', notes: 'notes' } },
+};
+
+/** Works out which workbook table a CSV holds and returns its rows as objects. */
+export function readTable(rows) {
+  for (let h = 0; h < Math.min(rows.length, 4); h++) {
+    const head = rows[h].map((c) => String(c).trim().toLowerCase());
+    for (const [kind, def] of Object.entries(TABLES)) {
+      if (!def.need.every((n) => head.includes(n))) continue;
+      const map = head.map((name) => def.cols[name] || null);
+      const out = [];
+      for (const r of rows.slice(h + 1)) {
+        if (r.every((c) => String(c).trim() === '')) continue;
+        const o = {};
+        map.forEach((key, i) => { if (key) o[key] = String(r[i] ?? '').trim(); });
+        out.push(o);
+      }
+      return { kind, rows: out };
+    }
+  }
+  return null;
+}
+
+/** Applies one exported table to the trip plan. Returns a short description of what changed. */
+export function applyTable(trip, table) {
+  const { kind, rows } = table;
+  if (kind === 'itinerary') {
+    const items = rows.map((r) => ({
+      date: parseDate(r.date), time: parseTime(r.time), title: r.title || '', details: r.details || '',
+      type: r.type || 'Sight', cost: parseNumber(r.cost),
+    })).filter((r) => r.date && r.title);
+    if (!items.length) throw new Error('The itinerary table has no rows with a date and an activity.');
+    trip.itinerary = items;
+    const cityByDate = {};
+    rows.forEach((r) => { const d = parseDate(r.date); if (d && r.city && !cityByDate[d]) cityByDate[d] = r.city; });
+    const dates = [...new Set(items.map((i) => i.date))].sort();
+    trip.meta.start = dates[0];
+    trip.meta.end = dates[dates.length - 1];
+    trip.days = buildDays(trip.meta.start, trip.meta.end, cityByDate, trip.stays || []);
+    return `${items.length} itinerary rows`;
+  }
+  if (kind === 'checklists') {
+    const items = rows.map((r) => ({ list: r.list || 'Pre-trip', date: parseDate(r.date), item: r.item || '', owner: r.owner || 'Both', done: /^(true|yes|1|✓)$/i.test(r.done || '') }))
+      .filter((r) => r.item);
+    if (!items.length) throw new Error('The checklist table has no items.');
+    trip.checklists = items;
+    return `${items.length} checklist items`;
+  }
+  if (kind === 'bookings') {
+    const items = rows.filter((r) => r.item).map((r) => ({
+      id: slug(r.item), type: r.type || 'Other', item: r.item, provider: r.provider || '', date: parseDate(r.date),
+      status: r.status || 'To book', ref: r.ref || '', amount: parseNumber(r.amount), notes: r.notes || '',
+    }));
+    trip.bookings = items;
+    return `${items.length} bookings`;
+  }
+  if (kind === 'stays') {
+    trip.stays = rows.filter((r) => r.hotel).map((r) => ({ from: parseDate(r.from), to: parseDate(r.to), city: r.city, hotel: r.hotel, address: r.address || '', notes: r.notes || '' }));
+    return `${trip.stays.length} stays`;
+  }
+  if (kind === 'budget') {
+    trip.budget = rows.filter((r) => r.category && !/^total$/i.test(r.category)).map((r) => ({ category: r.category, amount: parseNumber(r.amount), notes: r.notes || '' }));
+    return `${trip.budget.length} budget lines`;
+  }
+  throw new Error('Unknown table');
+}
+
+export function addDays(isoDate, n) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+export function daysBetween(a, b) {
+  const p = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((p(b) - p(a)) / 86400000);
+}
+
+export function buildDays(start, end, cityByDate = {}, stays = []) {
+  const days = [];
+  const n = daysBetween(start, end);
+  if (n < 0 || n > 120) return days;
+  for (let i = 0; i <= n; i++) {
+    const date = addDays(start, i);
+    const stay = stays.find((s) => s.from <= date && date < s.to);
+    days.push({ date, day: i + 1, city: cityByDate[date] || stay?.city || '' });
+  }
+  return days;
+}
+
+export function emptyTrip() {
+  return {
+    format: 'triphub-trip', version: 1,
+    meta: { title: 'My trip', start: '', end: '', people: ['Traveller 1', 'Traveller 2'], tripCurrency: 'GBP', homeCurrency: 'INR', fxRate: 122,
+      categories: ['Flights', 'Hotels', 'Trains', 'Local transport', 'Tours', 'Attractions', 'Food', 'Shopping', 'Visa & insurance', 'Other'],
+      methods: ['Card', 'Cash'] },
+    days: [], stays: [], itinerary: [], bookings: [], checklists: [], budget: [], info: [],
+  };
+}
+
+/** Checks a trip file before it replaces the plan on the phone. */
+export function validateTrip(t) {
+  if (!t || typeof t !== 'object' || t.format !== 'triphub-trip') throw new Error('This is not a Trip Hub trip file.');
+  if (!t.meta || !Array.isArray(t.meta.people) || t.meta.people.length !== 2) throw new Error('The trip file must name exactly two travellers.');
+  for (const key of ['days', 'stays', 'itinerary', 'bookings', 'checklists', 'budget', 'info']) {
+    if (t[key] == null) t[key] = [];
+    if (!Array.isArray(t[key])) throw new Error(`The trip file's "${key}" section is damaged.`);
+  }
+  if (!t.days.length && t.meta.start && t.meta.end) t.days = buildDays(t.meta.start, t.meta.end, {}, t.stays);
+  return t;
+}
+
+/** Rows for the Expenses table in the Numbers workbook (columns A to J). */
+export function expensesToRows(expenses, people) {
+  const head = ['Date', 'City', 'Category', 'Description', 'Amount', 'Currency', 'Paid by', 'Method', 'Split', `${people[0]} %`];
+  const splitName = (e) => (e.split === 'a' ? `${people[0]} only` : e.split === 'b' ? `${people[1]} only` : e.split === 'custom' ? 'Custom' : '50/50');
+  const live = expenses.filter((e) => !e.deleted).sort((x, y) => (x.date + (x.created || 0)).localeCompare(y.date + (y.created || 0)));
+  return [head, ...live.map((e) => [e.date, e.city || '', e.category, e.desc || '', Number(e.amount) || 0, e.currency || 'GBP', e.paidBy, e.method || '', splitName(e), firstPct(e)])];
+}

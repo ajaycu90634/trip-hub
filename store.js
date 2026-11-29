@@ -1,0 +1,187 @@
+// What the app knows right now, and the only places that change it.
+// Everything is kept in the phone's own storage; nothing here talks to a server.
+import * as DB from './db.js';
+import * as M from './model.js';
+import { todayISO } from './util.js';
+
+export const APP_VERSION = '2.0';
+export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
+
+const blankSettings = () => ({ me: '', fx: 0, preview: '', tripAt: 0, hideInstall: false });
+
+export const S = {
+  trip: null,
+  settings: blankSettings(),
+  expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [],
+  tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
+  listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
+  persisted: null, usage: null, updateReady: null, updating: false,
+};
+
+/* ---------- drawing and moving between screens (set up by app.js) ---------- */
+
+let renderer = () => {};
+let navigator_ = () => {};
+const mounts = [];
+export const setRenderer = (fn) => { renderer = fn; };
+export const setNavigator = (fn) => { navigator_ = fn; };
+/** Redraws the current screen in place. */
+export const rerender = (opts) => renderer(opts);
+/** Moves to another tab. */
+export const go = (tab, opts) => navigator_(tab, opts);
+/** Runs once the screen being drawn is in the page (for scroll positions and measuring). */
+export const onMount = (fn) => { mounts.push(fn); };
+export const runMounts = () => { for (const fn of mounts.splice(0)) fn(); };
+
+/* ---------- reading ---------- */
+
+export const people = () => S.trip?.meta.people || M.emptyTrip().meta.people;
+export const personIndex = (name) => (name === people()[1] ? 1 : 0);
+export const fxRate = () => Number(S.settings.fx) || Number(S.trip?.meta.fxRate) || 122;
+export const realToday = () => S.settings.preview || todayISO();
+export const isLive = (date) => date === todayISO() && !S.settings.preview;
+export const categories = () => S.trip?.meta.categories || M.emptyTrip().meta.categories;
+export const methods = () => S.trip?.meta.methods || M.emptyTrip().meta.methods;
+export const liveExpenses = () => S.expenses.filter((e) => !e.deleted);
+export const liveDocs = () => S.docs.filter((d) => !d.deleted);
+export const dayInfo = (date) => S.trip?.days.find((d) => d.date === date) || null;
+export const stayOn = (date) => S.trip?.stays.find((s) => s.from <= date && date < s.to) || null;
+
+export function phase(date) {
+  const t = S.trip;
+  if (!t?.meta.start) return 'none';
+  return date < t.meta.start ? 'before' : date > t.meta.end ? 'after' : 'during';
+}
+
+/** The day the Plan and daily checklist are showing: the chosen one, else today, else day one. */
+export function viewDate() {
+  const days = S.trip?.days || [];
+  if (S.viewDate && days.some((d) => d.date === S.viewDate)) return S.viewDate;
+  const today = realToday();
+  if (days.some((d) => d.date === today)) return today;
+  return days[0]?.date || today;
+}
+
+export function allItems() {
+  const base = (S.trip?.checklists || []).map((c) => ({ ...c, id: M.checkId(c.list, c.item) }));
+  const custom = S.items.filter((i) => !i.deleted).map((i) => ({ ...i, custom: true }));
+  return [...base, ...custom];
+}
+export const isDone = (id) => !!S.checks.get(id)?.done;
+export const itemsForDay = (d) => allItems().filter((i) => i.list === `Day ${d.day}` || (i.date === d.date && /^Day /.test(i.list)));
+
+export function bookings() {
+  const base = S.trip?.bookings || [];
+  const ids = new Set(base.map((b) => b.id));
+  const out = [];
+  for (const b of base) {
+    const e = S.edits.get(b.id);
+    if (e?.deleted) continue;
+    out.push(e ? { ...b, ...e.fields } : { ...b });
+  }
+  for (const e of S.edits.values()) if (!ids.has(e.id) && e.custom && !e.deleted) out.push({ id: e.id, ...e.fields, custom: true });
+  return out.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+}
+
+/** An expense's amount as the two figures to show: what was entered, and the other currency. */
+export function bothAmounts(e) {
+  const pence = M.gbpPence(e);
+  if (e.currency === 'INR') return { main: '₹' + Number(e.amount).toLocaleString('en-IN'), other: '≈ ' + M.money(pence), pence };
+  return { main: M.money(pence), other: '≈ ' + M.rupees(pence, fxRate()), pence };
+}
+
+/* ---------- changing ---------- */
+
+export async function load() {
+  const [trip, settings, expenses, checks, items, edits, docs] = await Promise.all([
+    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'),
+  ]);
+  S.trip = trip || null;
+  if (settings) Object.assign(S.settings, settings);
+  S.expenses = expenses;
+  S.checks = new Map(checks.map((c) => [c.id, c]));
+  S.items = items;
+  S.edits = new Map(edits.map((e) => [e.id, e]));
+  S.docs = docs;
+}
+
+export async function saveSettings() { await DB.kvSet('settings', S.settings); }
+
+export async function toggleCheck(id, done) {
+  const rec = { id, done, at: Date.now() };
+  S.checks.set(id, rec);
+  await DB.put('checks', rec);
+}
+
+export async function addItem(list, date, text, owner) {
+  const rec = { id: M.uid(), list, date, item: text, owner, at: Date.now() };
+  S.items.push(rec);
+  await DB.put('items', rec);
+}
+
+export async function removeItem(it) {
+  const rec = { ...S.items.find((i) => i.id === it.id), deleted: true, at: Date.now() };
+  S.items = S.items.map((i) => (i.id === it.id ? rec : i));
+  await DB.put('items', rec);
+}
+
+export async function putExpense(rec) {
+  const i = S.expenses.findIndex((e) => e.id === rec.id);
+  if (i >= 0) S.expenses[i] = rec; else S.expenses.push(rec);
+  await DB.put('expenses', rec);
+}
+
+export async function putBookingEdit(rec) {
+  S.edits.set(rec.id, rec);
+  await DB.put('bookings', rec);
+}
+
+export async function saveDoc(meta, buf) {
+  await DB.putDoc(meta, buf);
+  S.docs.push(meta);
+}
+
+export async function deleteDoc(meta) {
+  const tomb = { ...meta, deleted: true, at: Date.now() };
+  await DB.put('docs', tomb);
+  await DB.del('docdata', meta.id);
+  S.docs = S.docs.map((d) => (d.id === meta.id ? tomb : d));
+}
+
+export async function setTrip(trip) {
+  S.trip = trip;
+  S.settings.tripAt = Date.now();
+  S.viewDate = null;
+  await DB.kvSet('trip', trip);
+  await saveSettings();
+  // Ticks already made in the Numbers sheet come across, unless this phone has its own answer.
+  const fresh = [];
+  for (const c of trip.checklists) {
+    const id = M.checkId(c.list, c.item);
+    if (c.done && !S.checks.has(id)) { const rec = { id, done: true, at: 1 }; S.checks.set(id, rec); fresh.push(rec); }
+  }
+  if (fresh.length) await DB.putMany('checks', fresh);
+}
+
+export async function refreshStorage() {
+  try {
+    S.persisted = (await navigator.storage?.persisted?.()) ?? null;
+    const est = await navigator.storage?.estimate?.();
+    S.usage = est?.usage ?? null;
+  } catch { /* storage details are optional */ }
+  if (S.tab === 'settings') rerender();
+}
+
+/** Asks the phone not to clear this app's data when space runs low. Returns true, false or null. */
+export async function askToKeep() {
+  try {
+    if (!navigator.storage?.persist) return null;
+    S.persisted = await navigator.storage.persist();
+    return S.persisted;
+  } catch { return null; }
+}
+
+export async function wipeAll() {
+  await DB.wipe();
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [], viewDate: null });
+}
