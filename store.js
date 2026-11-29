@@ -5,7 +5,7 @@ import * as M from './model.js';
 import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 
-export const APP_VERSION = '2.6';
+export const APP_VERSION = '2.7';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -104,11 +104,8 @@ export function viewDate() {
   return days[0]?.date || today;
 }
 
-export function allItems() {
-  const base = (S.trip?.checklists || []).map((c) => ({ ...c, id: M.checkId(c.list, c.item) }));
-  const custom = S.items.filter((i) => !i.deleted).map((i) => ({ ...i, custom: true }));
-  return [...base, ...custom];
-}
+/** Every checklist item: the trip file's, with changes made on the phones, plus items added on a phone. */
+export const allItems = () => M.mergeChecklist(S.trip?.checklists, S.items);
 export const isDone = (id) => !!S.checks.get(id)?.done;
 export const itemsForDay = (d) => allItems().filter((i) => i.list === `Day ${d.day}` || (i.date === d.date && /^Day /.test(i.list)));
 
@@ -166,10 +163,40 @@ export async function addItem(list, date, text, owner) {
   touch();
 }
 
-export async function removeItem(it) {
-  const rec = { ...S.items.find((i) => i.id === it.id), deleted: true, at: Date.now() };
-  S.items = S.items.map((i) => (i.id === it.id ? rec : i));
+/** Saves a change to a checklist item. An item from the trip file keeps its id, so the change replaces it. */
+export async function saveItem(it, fields) {
+  const rec = { id: it.id, list: fields.list, date: fields.date || '', item: String(fields.item || '').trim(), owner: fields.owner || 'Both', at: Date.now() };
+  const i = S.items.findIndex((x) => x.id === rec.id);
+  if (i >= 0) S.items[i] = rec; else S.items.push(rec);
   await DB.put('items', rec);
+  touch();
+  return rec;
+}
+
+/** Removes a checklist item, whether it was added on a phone or came with the trip file. */
+export async function removeItem(it) {
+  const rec = { id: it.id, list: it.list, date: it.date || '', item: it.item, owner: it.owner || 'Both', deleted: true, at: Date.now() };
+  const i = S.items.findIndex((x) => x.id === it.id);
+  if (i >= 0) S.items[i] = rec; else S.items.push(rec);
+  await DB.put('items', rec);
+  touch();
+}
+
+/** Puts back a checklist item as it was (used by Undo). A record that only existed to hide a trip-file item is dropped. */
+export async function restoreItem(it) {
+  if (it.custom || it.edited) return saveItem(it, it);
+  // A trip-file item that had never been changed: keep a record equal to the original, which shows it again.
+  return saveItem(it, it);
+}
+
+/** Changes part of the trip itself (hotels, the budget) and sends it to the other phone. The newest change to the trip wins as a whole. */
+export async function updateTrip(change) {
+  const t = structuredClone(S.trip);
+  change(t);
+  S.trip = t;
+  S.settings.tripAt = Date.now();
+  await DB.kvSet('trip', t);
+  await saveSettings();
   touch();
 }
 

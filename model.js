@@ -210,6 +210,28 @@ export function mergePlan(base = [], records = []) {
   return out.map(({ _t, _n, ...e }) => e);
 }
 
+/**
+ * The checklists as they should be shown. Items from the trip file come first; a record with the
+ * same id replaces its item (an edit) or hides it (a removal); other records are items added on a phone.
+ * A changed item keeps its id, so its tick stays with it.
+ */
+export function mergeChecklist(base = [], records = []) {
+  const recs = new Map();
+  for (const r of records || []) if (r && r.id != null) recs.set(r.id, r);
+  const out = [];
+  const used = new Set();
+  for (const c of base || []) {
+    const id = checkId(c.list, c.item);
+    if (used.has(id)) continue;
+    used.add(id);
+    const r = recs.get(id);
+    if (r?.deleted) continue;
+    out.push(r ? { ...r, edited: true } : { ...c, id });
+  }
+  for (const r of recs.values()) if (!used.has(r.id) && !r.deleted) out.push({ ...r, custom: true });
+  return out;
+}
+
 /** A new, empty trip made in the app instead of loaded from a file. */
 export function newTrip({ title, start, end, people = [] }) {
   if (!start || !end) throw new Error('Choose the first and last day.');

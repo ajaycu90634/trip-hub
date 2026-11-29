@@ -574,3 +574,14 @@ button.cash-line:active { transform: scale(.985); }
 .cash-line .eyebrow { display: block; }
 .cash-pair { display: flex; flex-wrap: wrap; gap: 0 14px; font-weight: 550; font-size: .92rem; font-variant-numeric: tabular-nums; }
 .cash-who { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .9rem; }
+
+/* ---------- everything can be changed: the pencil beside a row ---------- */
+.edit-btn { color: var(--ink-3); width: 32px; height: 32px; flex: none; opacity: .85; }
+.edit-btn:active { background: var(--surface-2); }
+.tl-title { padding-right: 74px; }
+.tl-edit { position: absolute; top: 1px; right: 38px; }
+.row.spread { justify-content: space-between; }
+.link svg { vertical-align: -2px; margin-right: 4px; }
+.budget-edit { display: grid; gap: 10px; }
+.budget-edit label { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 12px; }
+.budget-edit .input { text-align: right; font-variant-numeric: tabular-nums; }

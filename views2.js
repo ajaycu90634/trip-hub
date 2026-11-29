@@ -8,7 +8,7 @@ import { expenseRow, expenseSheet, settleSheet, scanReceipt } from './expenses.j
 import { bookingRow, docRow, bookingSheet, addDocuments } from './documents.js';
 import { importFromPicker, exportBackup, exportCSV, eraseAll } from './data.js';
 import { applyUpdate, checkForUpdate, autoUpdate, setAutoUpdate } from './swclient.js';
-import { tripSheet } from './planner.js';
+import { tripSheet, staysSheet, budgetSheet } from './planner.js';
 import { cashCard } from './cash.js';
 import { guideSheet } from './guide.js';
 import { welcome } from './views.js';
@@ -111,8 +111,10 @@ export function viewMoney() {
             h('div', { class: 'budget-line' }, h('span', { class: 'row-title' }, c, cap && spent > cap ? pill('Over', 'bad') : null), h('span', { class: 'amount-sub' }, cap ? `${M.money(spent)} of ${M.money(cap)}` : `${M.money(spent)} · no budget`)),
             bar(cap ? spent / cap : spent ? 1 : 0, cap && spent > cap ? 'red' : tone)));
       })),
-      cats.length > 4 ? h('button', { type: 'button', class: 'link center', onclick: () => { S.budgetOpen = !S.budgetOpen; rerender(); } }, S.budgetOpen ? 'Show fewer' : `Show all ${cats.length} categories`) : null));
-  }
+      h('div', { class: 'row gap spread' },
+        cats.length > 4 ? h('button', { type: 'button', class: 'link', onclick: () => { S.budgetOpen = !S.budgetOpen; rerender(); } }, S.budgetOpen ? 'Show fewer' : `Show all ${cats.length}`) : h('span'),
+        h('button', { type: 'button', class: 'link', onclick: budgetSheet }, icon('edit', 14), 'Change budget'))));
+  } else out.push(btn('Set a budget', budgetSheet, 'soft wide', 'edit'));
 
   const live = liveExpenses();
   if (!live.length) {
@@ -176,6 +178,8 @@ export function viewSettings() {
     h('ul', { class: 'rows' },
       t ? action('edit', 'green', 'Trip name and dates', '', () => tripSheet()) : action('plan', 'green', 'Start a new trip here', 'Name it, set the dates, then build the plan.', () => tripSheet()),
       action('download', 'blue', t ? 'Update the plan from a file' : 'Load my trip file', 'The trip file, or tables saved from Numbers as CSV. Your ticks, expenses and files are kept.', importFromPicker),
+      t ? action('bed', 'violet', 'Hotels and stays', `${t.stays.length} on this trip. Change, add or remove them.`, staysSheet) : null,
+      t ? action('money', 'pink', 'Budget', 'What you expect to spend on each kind of thing.', budgetSheet) : null,
       action('info', 'slate', 'How Trip Hub works', '', guideSheet),
       S.settings.hideSetup ? action('check', 'slate', 'Show the setting-up list again', 'On the Today screen.', async () => { S.settings.hideSetup = false; await saveSettings(); go('today'); }) : null)));
 

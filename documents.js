@@ -54,11 +54,12 @@ export function bookingSheet(existing) {
   const statuses = ['To book', 'Chosen', 'Booked'];
   if (!statuses.includes(f.status)) statuses.splice(1, 0, f.status);
   const body = [];
-  if (b.custom) {
+  {
     body.push(field('What is it?', h('input', { class: 'input', value: f.item, placeholder: 'For example: West End show', oninput: (e) => { f.item = e.target.value; } })));
     body.push(h('div', { class: 'grid2' },
       field('Type', h('select', { class: 'input', value: f.type, onchange: (e) => { f.type = e.target.value; } }, ['Flight', 'Hotel', 'Train', 'Tour', 'Attraction', 'Taxi', 'Insurance', 'Visa', 'Other'].map((o) => h('option', { value: o }, o)))),
       field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value; } }))));
+    body.push(field('Booked with', h('input', { class: 'input', value: f.provider, placeholder: 'Airline, hotel, website', autocomplete: 'off', oninput: (e) => { f.provider = e.target.value; } })));
   }
   const seg = segmented(statuses, f.status, (v) => { f.status = v; });
   if (statuses.length > 3) seg.classList.add('tight');
@@ -68,8 +69,9 @@ export function bookingSheet(existing) {
   body.push(field('Notes', h('textarea', { class: 'input', rows: '2', value: f.notes, oninput: (e) => { f.notes = e.target.value; } })));
 
   const save = async () => {
-    if (b.custom && !f.item.trim()) { toast('Give the booking a name'); return false; }
-    const fields = b.custom ? { ...f, item: f.item.trim() } : { status: f.status, ref: f.ref.trim(), amount: f.amount, notes: f.notes };
+    if (!f.item.trim()) { toast('Give the booking a name'); return false; }
+    // A booking from the trip file keeps its id; these details are laid over it.
+    const fields = { ...f, item: f.item.trim(), ref: f.ref.trim(), provider: f.provider.trim() };
     await putBookingEdit({ id: b.id, fields, custom: !!b.custom || undefined, at: Date.now() });
     return true;
   };
@@ -88,13 +90,12 @@ export function bookingSheet(existing) {
   }
 
   const footer = [btn('Save', async () => { if (await save()) { s.close(); rerender(); toast('Booking saved'); } }, 'primary grow')];
-  if (b.custom && !isNew) footer.unshift(h('button', { type: 'button', class: 'btn danger square', 'aria-label': 'Delete this booking', onclick: async () => {
+  if (!isNew) footer.unshift(h('button', { type: 'button', class: 'btn danger square', 'aria-label': 'Delete this booking', onclick: async () => {
     if (!(await askConfirm('Delete this booking?', 'Its documents stay in your files.', 'Delete', true))) return;
-    await putBookingEdit({ id: b.id, fields: {}, custom: true, deleted: true, at: Date.now() });
+    await putBookingEdit({ id: b.id, fields: {}, custom: !!b.custom || undefined, deleted: true, at: Date.now() });
     s.close(); rerender();
   } }, icon('trash', 20)));
-  const sub = b.custom ? '' : [b.type, b.date ? fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short' }) : null, b.provider].filter(Boolean).join(' · ');
-  const s = openSheet(isNew ? 'New booking' : b.item, body, { footer, subtitle: sub });
+  const s = openSheet(isNew ? 'New booking' : 'Booking', body, { footer });
 }
 
 function guessFolder(name, fallback) {

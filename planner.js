@@ -2,7 +2,7 @@
 // and the review that shows what was done and what was missed.
 import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
-import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, people, rerender, go } from './store.js';
+import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, saveItem, removeItem, restoreItem, allItems, categories, updateTrip, people, rerender, go } from './store.js';
 import { btn, field, group, chipRow, ring, bar, openSheet, askConfirm } from './ui.js';
 
 const KIND_LABELS = { Sight: 'See', Food: 'Eat', Travel: 'Travel', Tour: 'Tour', Stay: 'Stay', Prep: 'To do', Other: 'Other' };
@@ -59,33 +59,133 @@ export function planSheet(entry = {}) {
   if (isNew) setTimeout(() => titleInput.focus(), 260);
 }
 
-/** A quick way to add a checklist item from the + button. */
-export function listItemSheet() {
+/** Add a checklist item, or change one (pass the item). Items that came with the trip file can be changed and removed too. */
+export function listItemSheet(existing = null) {
   const days = tripDays();
-  const day = days.find((d) => d.date === defaultDate());
   const p = people();
-  const f = { text: '', list: 'Pre-trip', owner: S.owner === 'All' ? 'Both' : S.owner };
+  const isDay = (list) => /^Day \d+$/.test(list || '');
+  const itsDay = existing && isDay(existing.list) ? (days.find((d) => `Day ${d.day}` === existing.list)?.date || existing.date) : defaultDate();
+  const f = {
+    text: existing?.item || '', list: existing ? (isDay(existing.list) ? 'day' : existing.list) : 'Pre-trip',
+    date: days.some((d) => d.date === itsDay) ? itsDay : (days[0]?.date || ''), owner: existing?.owner && ['Both', ...p].includes(existing.owner) ? existing.owner : (existing ? 'Both' : (S.owner === 'All' ? 'Both' : S.owner)),
+  };
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-  const input = h('input', { class: 'input', placeholder: 'For example: Buy travel adapters', autocomplete: 'off', enterkeyhint: 'done', oninput: (e) => { f.text = e.target.value; error.hidden = true; } });
-  const lists = [['Pre-trip', 'To do before the trip'], ['Packing', 'Packing']];
-  if (day) lists.push(['day', `${fmtDate(day.date, { weekday: 'short', day: 'numeric', month: 'short' })} checklist`]);
+  const input = h('input', { class: 'input', value: f.text, placeholder: 'For example: Buy travel adapters', autocomplete: 'off', enterkeyhint: 'done', oninput: (e) => { f.text = e.target.value; error.hidden = true; } });
+  const named = [...new Set(allItems().map((i) => i.list).filter((l) => !isDay(l) && l !== 'Pre-trip' && l !== 'Packing'))];
+  const lists = [['Pre-trip', 'To do before the trip'], ['Packing', 'Packing'], ...named.map((l) => [l, l])];
+  if (days.length) lists.push(['day', 'A day of the trip']);
+  const dayField = field('Which day?', h('select', { class: 'input', value: f.date, onchange: (e) => { f.date = e.target.value; } }, days.map((d) => h('option', { value: d.date }, `${dayLabel(d)} · Day ${d.day}`))));
+  const showDay = () => { dayField.hidden = f.list !== 'day'; };
   const save = async () => {
-    if (!f.text.trim()) { error.textContent = 'Type the item first.'; error.hidden = false; input.focus(); return; }
-    if (f.list === 'day') await addItem(`Day ${day.day}`, day.date, f.text.trim(), f.owner);
-    else await addItem(f.list, '', f.text.trim(), f.owner);
-    S.listTab = f.list === 'day' ? 'Daily' : f.list;
+    const text = f.text.trim();
+    if (!text) { error.textContent = 'Type the item first.'; error.hidden = false; input.focus(); return; }
+    const d = days.find((x) => x.date === f.date);
+    const list = f.list === 'day' ? (d ? `Day ${d.day}` : 'Pre-trip') : f.list;
+    const date = f.list === 'day' && d ? d.date : '';
+    if (existing) await saveItem(existing, { list, date, item: text, owner: f.owner });
+    else await addItem(list, date, text, f.owner);
+    if (!existing) S.listTab = f.list === 'day' ? 'Daily' : f.list;
+    if (f.list === 'day' && d && !existing) S.viewDate = d.date;
     s.close();
     rerender();
-    toast('Added to the checklist');
+    toast(existing ? 'Item saved' : 'Added to the checklist');
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
-  const s = openSheet('Add a checklist item', [
+  const footer = [btn(existing ? 'Save' : 'Add item', save, 'primary grow')];
+  if (existing) footer.unshift(h('button', { type: 'button', class: 'btn danger square', 'aria-label': 'Remove this item', onclick: async () => {
+    await removeItem(existing);
+    s.close();
+    rerender();
+    toast('Item removed', { label: 'Undo', run: async () => { await restoreItem(existing); rerender(); } });
+  } }, icon('trash', 20)));
+  const listChips = chipRow(lists, f.list, (v) => { f.list = v; showDay(); }, 'List');
+  listChips.classList.add('scroll');
+  const s = openSheet(existing ? 'Change this item' : 'Add a checklist item', [
     field('Item', input),
-    group('Which list?', chipRow(lists, f.list, (v) => { f.list = v; }, 'List')),
+    group('Which list?', listChips), dayField,
     group('Whose is it?', chipRow([['Both', 'Both of us'], ...p.map((n) => [n, n])], f.owner, (v) => { f.owner = v; }, 'Owner')),
     error,
-  ], { footer: [btn('Add item', save, 'primary grow')] });
-  setTimeout(() => input.focus(), 260);
+  ], { footer });
+  showDay();
+  if (!existing) setTimeout(() => input.focus(), 260);
+}
+
+/* ---------- hotels and stays ---------- */
+
+const nightsOf = (st) => (st.from && st.to ? M.daysBetween(st.from, st.to) : 0);
+
+/** Every stay, to change one or add another. */
+export function staysSheet() {
+  const stays = S.trip?.stays || [];
+  const s = openSheet('Hotels and stays', [
+    stays.length ? h('ul', { class: 'rows' }, stays.map((st, i) => h('li', null, h('button', { type: 'button', class: 'rowitem', onclick: () => { s.close(); staySheet(i); } },
+      h('div', { class: 'grow' }, h('div', { class: 'row-title' }, st.hotel || 'Stay'),
+        h('div', { class: 'row-sub' }, [st.city, st.from && st.to ? `${fmtDate(st.from, { day: 'numeric', month: 'short' })} to ${fmtDate(st.to, { day: 'numeric', month: 'short' })} · ${nightsOf(st)} night${nightsOf(st) === 1 ? '' : 's'}` : null].filter(Boolean).join(' · '))),
+      h('span', { class: 'chev' }, icon('right', 18)))))) : h('p', { class: 'muted small' }, 'No stays yet. Add where you are sleeping each night.'),
+  ], { footer: [btn('Add a stay', () => { s.close(); staySheet(-1); }, 'primary grow', 'plus')] });
+}
+
+/** Change one stay (pass its position), or add one (pass -1). */
+export function staySheet(index = -1) {
+  const t = S.trip;
+  const cur = index >= 0 ? t.stays[index] : null;
+  const f = { hotel: cur?.hotel || '', city: cur?.city || '', address: cur?.address || '', from: cur?.from || t.meta.start || '', to: cur?.to || '', notes: cur?.notes || '' };
+  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const set = (key) => (e) => { f[key] = e.target.value; error.hidden = true; };
+  const save = async () => {
+    if (!f.hotel.trim()) { error.textContent = 'Give the place a name.'; error.hidden = false; return; }
+    if (!f.from || !f.to || f.to <= f.from) { error.textContent = 'Check-out must be after check-in.'; error.hidden = false; return; }
+    const rec = { from: f.from, to: f.to, city: f.city.trim(), hotel: f.hotel.trim(), address: f.address.trim(), notes: f.notes.trim() };
+    await updateTrip((trip) => {
+      if (index >= 0) trip.stays[index] = rec; else trip.stays.push(rec);
+      trip.stays.sort((a, b) => (a.from || '').localeCompare(b.from || ''));
+    });
+    s.close();
+    rerender();
+    toast('Stay saved');
+  };
+  const footer = [btn('Save', save, 'primary grow')];
+  if (cur) footer.unshift(h('button', { type: 'button', class: 'btn danger square', 'aria-label': 'Remove this stay', onclick: async () => {
+    if (!(await askConfirm('Remove this stay?', `"${cur.hotel}" will be removed on both phones.`, 'Remove', true))) return;
+    await updateTrip((trip) => { trip.stays.splice(index, 1); });
+    s.close(); rerender();
+  } }, icon('trash', 20)));
+  const s = openSheet(cur ? 'Change this stay' : 'Add a stay', [
+    field('Hotel or place', h('input', { class: 'input', value: f.hotel, placeholder: 'For example: River Ness Hotel', autocomplete: 'off', oninput: set('hotel') })),
+    field('Town or city', h('input', { class: 'input', value: f.city, autocomplete: 'off', oninput: set('city') })),
+    field('Address', h('input', { class: 'input', value: f.address, autocomplete: 'off', oninput: set('address') }), 'Used for "Open in Maps".'),
+    h('div', { class: 'two' },
+      field('Check in', h('input', { class: 'input', type: 'date', value: f.from, onchange: set('from'), oninput: set('from') })),
+      field('Check out', h('input', { class: 'input', type: 'date', value: f.to, onchange: set('to'), oninput: set('to') }))),
+    field('Notes', h('textarea', { class: 'input', rows: '2', oninput: set('notes') }, f.notes)),
+    error,
+  ], { footer });
+}
+
+/* ---------- the budget ---------- */
+
+/** A budget figure for each kind of spending, in pounds. */
+export function budgetSheet() {
+  const t = S.trip;
+  const cats = [...new Set([...categories(), ...(t.budget || []).map((b) => b.category)])];
+  const f = Object.fromEntries(cats.map((c) => [c, String(Number((t.budget || []).find((b) => b.category === c)?.amount) || '')]));
+  const total = h('span', { class: 'amount' });
+  const sum = () => { total.textContent = M.money(Math.round(cats.reduce((a, c) => a + (Number(f[c]) || 0), 0) * 100)); };
+  const save = async () => {
+    await updateTrip((trip) => {
+      trip.budget = cats.filter((c) => Number(f[c]) > 0).map((c) => ({ category: c, amount: Number(f[c]), notes: (t.budget || []).find((b) => b.category === c)?.notes || '' }));
+    });
+    s.close();
+    rerender();
+    toast('Budget saved');
+  };
+  const s = openSheet('Budget', [
+    h('p', { class: 'muted small' }, 'What you expect to spend on each kind of thing, in pounds, for both of you. Leave a box empty for no budget.'),
+    h('ul', { class: 'budget-edit' }, cats.map((c) => h('li', null, h('label', null, h('span', { class: 'row-title' }, c),
+      h('input', { class: 'input', type: 'text', inputmode: 'decimal', value: f[c], placeholder: '£0', 'aria-label': `Budget for ${c}`, oninput: (e) => { f[c] = e.target.value.replace(/,/g, '').replace(/[^\d.]/g, ''); sum(); } }))))),
+    h('div', { class: 'budget-line' }, h('span', { class: 'muted' }, 'Total'), total),
+  ], { footer: [btn('Save budget', save, 'primary grow')] });
+  sum();
 }
 
 /** The place name for one day, shown beside "Day 3 of 12". */

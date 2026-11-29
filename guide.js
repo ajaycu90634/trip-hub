@@ -13,7 +13,8 @@ export function guideSheet() {
   openSheet('How Trip Hub works', [
     h('ul', { class: 'steps guide' },
       about('today', 'blue', 'Today', 'What is on now and next, today’s checklist and today’s spending. Before the trip it counts the days and shows what is left to get ready.'),
-      about('plan', 'green', 'Plan', 'One page for each day. "Add to this day" puts a plan in. Tap a plan to change it, and tap its circle once you have done it. "Review" shows what you did and what you missed.'),
+      about('plan', 'green', 'Plan', 'One page for each day. "Add to this day" puts a plan in. Tap the pencil beside a plan to change or remove it, and tap its circle once you have done it. "Review" shows what you did and what you missed.'),
+      about('edit', 'slate', 'The pencil', 'Anything with a pencil beside it can be changed or removed: plans, checklist items, hotels. Bookings and the budget open for changes when you tap them.'),
       about('lists', 'violet', 'Lists', 'Things to do before you go, packing, and a checklist for each day.'),
       about('docs', 'amber', 'Docs', 'Your bookings with their reference numbers, and tickets or confirmations saved so they open with no signal. With sync on they reach the other phone too, except anything filed under Passports & visa.'),
       about('money', 'pink', 'Money', 'Scan a receipt or type an expense. Totals show in pounds and rupees, and it works out who owes whom.'),

@@ -1,9 +1,9 @@
 // Pieces several screens share: checklist rows, the day's timeline, the hotel card, icons by kind.
 import * as M from './model.js';
 import { h, icon, nowHM, toast } from './util.js';
-import { isDone, isPlanDone, planFor, toggleCheck, removeItem, rerender, personIndex, people } from './store.js';
+import { S, isDone, isPlanDone, planFor, toggleCheck, rerender, personIndex, people } from './store.js';
 import { card, avatar, iconChip, pill } from './ui.js';
-import { planSheet } from './planner.js';
+import { planSheet, listItemSheet, staySheet } from './planner.js';
 
 /** Icon and colour for a spending category, matched loosely so custom category names still work. */
 export function categoryIcon(name = '') {
@@ -67,7 +67,7 @@ export function checkRow(it) {
   const li = h('li', { class: 'check' + (done ? ' done' : '') },
     h('label', null, box, h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check', 15)), h('span', { class: 'check-text' }, it.item)),
     it.owner && it.owner !== 'Both' && people().includes(it.owner) ? avatar(it.owner, personIndex(it.owner), 'xs') : null,
-    it.custom ? h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${it.item}`, onclick: async () => { await removeItem(it); rerender(); } }, icon('close', 16)) : null);
+    h('button', { type: 'button', class: 'icon-btn small edit-btn', 'aria-label': `Change: ${it.item}`, onclick: () => listItemSheet(it) }, icon('edit', 15)));
   box.addEventListener('change', async () => {
     li.classList.toggle('done', box.checked);
     li.classList.add('just');
@@ -107,6 +107,7 @@ export function timeline(date, live = false) {
         h('span', { class: 'tl-title' }, it.title, live && i === cur && !done ? pill('Now', 'accent') : live && i === next ? pill('Next') : null),
         it.details ? h('span', { class: 'tl-details' }, it.details) : null,
         it.cost ? h('span', { class: 'tl-cost' }, `About £${it.cost} for two`) : null),
+      h('button', { type: 'button', class: 'icon-btn small edit-btn tl-edit', 'aria-label': `Change: ${it.title}`, onclick: () => planSheet(it) }, icon('edit', 15)),
       h('label', { class: 'tl-tick' }, box, h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check', 15))));
     box.addEventListener('change', async () => {
       li.classList.toggle('done', box.checked);
@@ -126,7 +127,8 @@ export function stayCard(stay, leaving) {
   const where = `${s.hotel}, ${s.address}`;
   return card(
     h('div', { class: 'row gap' }, iconChip('bed', 'violet', 22),
-      h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, label), h('div', { class: 'row-title' }, s.hotel), h('div', { class: 'row-sub' }, s.address))),
+      h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, label), h('div', { class: 'row-title' }, s.hotel), h('div', { class: 'row-sub' }, s.address)),
+      h('button', { type: 'button', class: 'icon-btn small edit-btn', 'aria-label': `Change the stay at ${s.hotel}`, onclick: () => staySheet((S.trip?.stays || []).indexOf(s)) }, icon('edit', 15))),
     s.notes ? h('p', { class: 'muted small' }, s.notes) : null,
     h('div', { class: 'row gap' },
       h('a', { class: 'btn soft grow', href: 'https://maps.apple.com/?q=' + encodeURIComponent(where), target: '_blank', rel: 'noopener noreferrer' }, icon('pin', 18), 'Open in Maps'),
