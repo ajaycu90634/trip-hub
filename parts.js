@@ -2,7 +2,7 @@
 import * as M from './model.js';
 import { h, icon, nowHM, toast } from './util.js';
 import { S, isDone, isPlanDone, planFor, toggleCheck, rerender, personIndex, people } from './store.js';
-import { card, avatar, iconChip, pill } from './ui.js';
+import { card, avatar, iconChip, pill, planIcon } from './ui.js';
 import { planSheet, listItemSheet, staySheet } from './planner.js';
 
 /** Icon and colour for a spending category, matched loosely so custom category names still work. */
@@ -33,23 +33,6 @@ export function bookingIcon(type = '') {
   if (t === 'visa' || t === 'insurance') return ['shield', 'slate'];
   if (t === 'mobile') return ['phone', 'slate'];
   return ['ticket', 'amber'];
-}
-
-function planIcon(it) {
-  const t = (it.title || '').toLowerCase();
-  switch (it.type) {
-    case 'Stay': return ['bed', 'violet'];
-    case 'Sight': return ['landmark', 'green'];
-    case 'Tour': return ['flag', 'orange'];
-    case 'Food': return ['fork', 'pink'];
-    case 'Prep': return ['check', 'slate'];
-    case 'Other': return ['pin', 'blue'];
-    default:
-      if (/flight|fly|land at|airport|terminal|take off|boarding/.test(t)) return ['plane', 'blue'];
-      if (/train|rail|lner|station/.test(t)) return ['train', 'teal'];
-      if (/taxi|bus|tube|coach|underground|tram|shuttle/.test(t)) return ['bus', 'blue'];
-      return ['pin', 'blue'];
-  }
 }
 
 /* ---------- checklists ---------- */

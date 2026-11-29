@@ -184,6 +184,8 @@ export const dayRecId = (date) => 'day|' + date;
  * The plan as it should be shown. Entries from the trip file come first; a record with the same id
  * replaces its entry (an edit) or hides it (a removal); other records are entries added on a phone.
  * Sorted by day, then time. Untimed entries from the file keep their place; untimed additions go last.
+ * A day that was written out in full keeps the order it was written in: each of its records then has
+ * `seq` (its place) and, when it has no time, `slot` (the time it sits under).
  */
 export function mergePlan(base = [], records = []) {
   const recs = new Map();
@@ -200,11 +202,11 @@ export function mergePlan(base = [], records = []) {
     if (r?.deleted) return;
     const e = r ? { ...r, edited: true } : { ...b, id };
     const moved = r && r.date !== b.date;
-    out.push({ ...e, _t: e.time || (moved ? '99:99' : lastTime[b.date] || '00:00'), _n: i });
+    out.push({ ...e, _t: e.time || e.slot || (moved ? '99:99' : lastTime[b.date] || '00:00'), _n: Number.isFinite(e.seq) ? e.seq : i });
   });
   for (const r of recs.values()) {
     if (used.has(r.id) || r.deleted || !r.date) continue;
-    out.push({ ...r, custom: true, _t: r.time || '99:99', _n: 1e6 + (Number(r.created) || Number(r.at) || 0) / 1e9 });
+    out.push({ ...r, custom: true, _t: r.time || r.slot || '99:99', _n: Number.isFinite(r.seq) ? r.seq : 1e6 + (Number(r.created) || Number(r.at) || 0) / 1e9 });
   }
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a._t < b._t ? -1 : a._t > b._t ? 1 : a._n - b._n));
   return out.map(({ _t, _n, ...e }) => e);

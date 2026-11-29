@@ -25,6 +25,24 @@ export const avatar = (name, index = 0, size = '') =>
 export const iconChip = (name, tone = 'blue', size = 20) => h('span', { class: 'ichip ' + tone, 'aria-hidden': 'true' }, icon(name, size));
 export const pill = (text, tone = '') => h('span', { class: 'pill ' + tone }, text);
 
+/** Icon and colour for a plan entry, from its kind and, for travel, its words. */
+export function planIcon(it) {
+  const t = (it.title || '').toLowerCase();
+  switch (it.type) {
+    case 'Stay': return ['bed', 'violet'];
+    case 'Sight': return ['landmark', 'green'];
+    case 'Tour': return ['flag', 'orange'];
+    case 'Food': return ['fork', 'pink'];
+    case 'Prep': return ['check', 'slate'];
+    case 'Other': return ['pin', 'blue'];
+    default:
+      if (/flight|fly|land at|airport|terminal|take off|boarding/.test(t)) return ['plane', 'blue'];
+      if (/train|rail|lner|station/.test(t)) return ['train', 'teal'];
+      if (/taxi|bus|tube|coach|underground|tram|shuttle/.test(t)) return ['bus', 'blue'];
+      return ['pin', 'blue'];
+  }
+}
+
 const lastIndex = new Map();
 /**
  * A row of choices with a thumb that slides to the chosen one.
@@ -186,11 +204,24 @@ function dragToDismiss(sheet, handles, close) {
 /**
  * Slides a panel up from the bottom. Close it with the X, a tap outside, Escape, or by dragging it down.
  * `footer` stays pinned under the scrolling body, so the main button is always in reach.
+ * `canClose` (optional) is asked before the user closes it; resolve false to keep it open.
  */
-export function openSheet(title, body, { onClose, footer, subtitle } = {}) {
+export function openSheet(title, body, { onClose, footer, subtitle, canClose } = {}) {
   const root = document.getElementById('sheet-root');
   let closed = false;
-  const onKey = (e) => { if (e.key === 'Escape' && root.lastElementChild === back) close(); };
+  let asking = false;
+  const onKey = (e) => { if (e.key === 'Escape' && root.lastElementChild === back) leave(); };
+  /** The X, a tap outside, Escape or a drag: `canClose` may ask first (unsaved work). `close()` itself never asks. */
+  async function leave() {
+    if (closed || asking) return;
+    if (canClose) {
+      asking = true;
+      let ok = false;
+      try { ok = await canClose(); } finally { asking = false; }
+      if (!ok) return;
+    }
+    close();
+  }
   function close() {
     if (closed) return;
     closed = true;
@@ -202,13 +233,13 @@ export function openSheet(title, body, { onClose, footer, subtitle } = {}) {
   const grab = h('div', { class: 'sheet-grab', 'aria-hidden': 'true' }, h('span'));
   const head = h('header', { class: 'sheet-head' },
     h('div', { class: 'grow' }, h('h2', null, title), subtitle ? h('p', { class: 'muted small' }, subtitle) : null),
-    h('button', { type: 'button', class: 'icon-btn soft', 'aria-label': 'Close', onclick: close }, icon('close', 20)));
+    h('button', { type: 'button', class: 'icon-btn soft', 'aria-label': 'Close', onclick: leave }, icon('close', 20)));
   const bodyEl = h('div', { class: 'sheet-body' }, body);
   const foot = h('footer', { class: 'sheet-foot' }, footer || null);
   foot.hidden = !footer;
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, grab, head, bodyEl, foot);
-  const back = h('div', { class: 'backdrop', onclick: (e) => { if (e.target === back) close(); } }, sheet);
-  dragToDismiss(sheet, [grab, head], close);
+  const back = h('div', { class: 'backdrop', onclick: (e) => { if (e.target === back) leave(); } }, sheet);
+  dragToDismiss(sheet, [grab, head], leave);
   document.addEventListener('keydown', onKey);
   root.append(back);
   return { close, sheet, body: bodyEl, foot };

@@ -4,8 +4,9 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
+import { dayRecords } from './daytext.js';
 
-export const APP_VERSION = '2.7';
+export const APP_VERSION = '2.8';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -228,10 +229,38 @@ export async function savePlanEntry(entry) {
     details: String(entry.details || '').trim(), type: entry.type || 'Other', cost: Number(entry.cost) || 0,
     created: entry.created || Date.now(), at: Date.now(),
   };
+  // A day that was written out in full keeps its order: this entry stays in its place.
+  if (Number.isFinite(entry.seq)) rec.seq = entry.seq;
+  if (!rec.time && entry.slot) rec.slot = entry.slot;
   S.plan.set(rec.id, rec);
   await DB.put('plan', rec);
   touch();
   return rec;
+}
+
+/**
+ * Saves a day that was written out in full (`plan` is what planDay returned for it).
+ * Returns a function that puts the day back as it was, or null when there was nothing to save.
+ */
+export async function saveDayPlan(date, plan) {
+  const before = new Map(planFor(date).map((e) => [e.id, e]));
+  const recs = dayRecords(date, plan, S.trip?.itinerary, [...S.plan.values()]);
+  if (!recs.length) return null;
+  for (const r of recs) S.plan.set(r.id, r);
+  await DB.putMany('plan', recs);
+  touch();
+  return async () => {
+    const now = Date.now();
+    const back = recs.map((r) => {
+      const e = before.get(r.id);
+      if (!e) return { id: r.id, date, title: r.title, deleted: true, at: now };
+      const { edited, custom, ...was } = e;
+      return { ...was, details: was.details || '', type: was.type || 'Other', cost: Number(was.cost) || 0, at: now };
+    });
+    for (const r of back) S.plan.set(r.id, r);
+    await DB.putMany('plan', back);
+    touch();
+  };
 }
 
 export async function removePlanEntry(entry) {

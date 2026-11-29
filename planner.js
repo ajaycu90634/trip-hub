@@ -4,6 +4,7 @@ import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
 import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, saveItem, removeItem, restoreItem, allItems, categories, updateTrip, people, rerender, go } from './store.js';
 import { btn, field, group, chipRow, ring, bar, openSheet, askConfirm } from './ui.js';
+import { dayEditSheet } from './dayeditor.js';
 
 const KIND_LABELS = { Sight: 'See', Food: 'Eat', Travel: 'Travel', Tour: 'Tour', Stay: 'Stay', Prep: 'To do', Other: 'Other' };
 const KIND_ICONS = { Sight: 'landmark', Food: 'fork', Travel: 'bus', Tour: 'flag', Stay: 'bed', Prep: 'check', Other: 'pin' };
@@ -38,10 +39,11 @@ export function planSheet(entry = {}) {
     field('Notes', h('textarea', { class: 'input', rows: '3', placeholder: 'Tickets, meeting point, what to bring', oninput: (e) => { f.details = e.target.value; } }, f.details)),
     field('Likely cost for two, in pounds', h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '0', step: '1', value: f.cost, placeholder: 'Optional', oninput: (e) => { f.cost = e.target.value; } })),
     error,
+    h('button', { type: 'button', class: 'link center', onclick: () => { s.close(); dayEditSheet(f.date); } }, icon('edit', 15), isNew ? 'Adding several? Write the whole day' : 'Edit the whole day instead'),
   ];
   const save = async () => {
     if (!f.title.trim()) { error.textContent = 'Say what the plan is.'; error.hidden = false; titleInput.focus(); return; }
-    await savePlanEntry({ ...f, id: entry.id, created: entry.created });
+    await savePlanEntry({ ...f, id: entry.id, created: entry.created, ...(f.date === entry.date ? { seq: entry.seq, slot: entry.slot } : {}) });
     S.viewDate = f.date;
     s.close();
     rerender();

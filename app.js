@@ -9,6 +9,7 @@ import { expenseSheet, scanReceipt } from './expenses.js';
 import { addDocuments, bookingSheet } from './documents.js';
 import { planSheet, listItemSheet } from './planner.js';
 import { commandSheet } from './commandui.js';
+import { dayEditSheet } from './dayeditor.js';
 import { searchSheet } from './searchui.js';
 import { importFiles } from './data.js';
 import { registerSW } from './swclient.js';
@@ -144,7 +145,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 
 // A small handle for testing from the browser console.
 globalThis.TripHub = { importFiles, addDocuments, scanFile: (file, seed = {}) => expenseSheet(seed, { receiptFile: file }), go, version: APP_VERSION,
-  command: commandSheet, search: searchSheet,
+  command: commandSheet, search: searchSheet, editDay: dayEditSheet,
   sync: { join: connectWithCode, now: () => runSync({ manual: true }), code: setupCode, status: () => ({ ...S.sync }) } };
 
 boot();

@@ -280,6 +280,17 @@ function readPlan(text, ctx) {
   return { kind: 'plan', title: title[0].toUpperCase() + title.slice(1), date: d.date, time: t.time };
 }
 
+/** "edit day 3", "rewrite Thursday's plan", "redo today": opens that day to be written out in full. */
+function readDay(text, ctx) {
+  const m = text.match(/^(?:edit|rewrite|redo|re-?plan|rework|change|write(?: out)?|plan(?: out)?) (.+)$/);
+  if (!m) return null;
+  const d = findDay(m[1].replace(/'s\b/g, ''), ctx);
+  if (!d.said && !/\b(?:day|plan|itinerary|schedule)\b/.test(m[1])) return null;
+  const rest = d.rest.replace(/\b(?:the|my|our|whole|complete|full|entire|plan|itinerary|schedule|day|for|of|on)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  if (rest) return null;                                   // "change dinner plan" is about one plan, not the day
+  return { kind: 'day', date: d.date, said: d.said };
+}
+
 const TABS = [[/today|home/, 'today'], [/plan|itinerary|schedule/, 'plan'], [/(?:check)?lists?|packing|to ?do/, 'lists'], [/docs?|documents?|files?|bookings?|tickets?/, 'docs'], [/money|expenses?|spending|budget/, 'money'], [/settings?/, 'settings']];
 
 /**
@@ -291,6 +302,7 @@ const TABS = [[/today|home/, 'today'], [/plan|itinerary|schedule/, 'plan'], [/(?
  *   { kind: 'plan', title, date, time }
  *   { kind: 'item', list: 'Packing' | 'Pre-trip' | 'day', text }
  *   { kind: 'cash' } | { kind: 'cash-add', person, amount, currency, note } | { kind: 'cash-give', from, to, amount, currency } | { kind: 'cash-count', person, amount, currency }
+ *   { kind: 'day', date, said }   (open that day to edit it as a whole; `said` is false when no day was named)
  *   { kind: 'go', tab } | { kind: 'next' } | { kind: 'review' } | { kind: 'none' }
  */
 export function parseCommand(input, ctx) {
@@ -319,6 +331,8 @@ function understand(input, ctx) {
     const tab = TABS.find(([re]) => new RegExp(`^(?:${re.source})$`).test(m[1]));
     if (tab) return { kind: 'go', tab: tab[1] };
   }
+  const day = readDay(text, ctx);
+  if (day) return day;
   const cash = readCash(text, ctx);
   if (cash) return cash;
   const expense = readExpense(text, ctx);

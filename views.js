@@ -10,6 +10,7 @@ import { importFromPicker } from './data.js';
 import { setupSheet } from './syncui.js';
 import { syncSummary } from './sync.js';
 import { planSheet, daySheet, tripSheet, reviewSheet, planProgress } from './planner.js';
+import { dayEditSheet } from './dayeditor.js';
 import { guideSheet, fileHelpSheet, setupCard } from './guide.js';
 import { commandSheet } from './commandui.js';
 import { cashRow } from './cash.js';
@@ -159,7 +160,7 @@ function duringTrip(t, today, info) {
       h('div', { class: 'hero-progress' }, bar(info.day / t.days.length, 'on-hero'), h('span', null, `Day ${info.day} of ${t.days.length}`))),
     quickActions(),
     card(cardHead('Today’s plan', h('button', { type: 'button', class: 'link', onclick: () => { S.viewDate = today; go('plan'); } }, 'All days')), planTally(today), timeline(today, live),
-      btn('Add to today', () => planSheet({ date: today }), 'soft wide', 'plus')),
+      dayButtons(today)),
   ];
   const list = itemsForDay(info);
   if (list.length) out.push(checklistCard('Today’s checklist', list));
@@ -193,6 +194,13 @@ function planTally(date) {
   return h('div', { class: 'tally' }, bar(done / total, 'green'), h('span', null, done === total ? 'All done' : `${done} of ${total} done`));
 }
 
+/** Under a day's plan: add one plan, or open the whole day as text to rewrite, dictate or read from a photo. */
+function dayButtons(date) {
+  return h('div', { class: 'plan-actions' },
+    btn('Add', () => planSheet({ date }), 'soft', 'plus'),
+    btn('Edit the whole day', () => dayEditSheet(date), 'soft grow', 'edit'));
+}
+
 function infoSheet() {
   const t = S.trip;
   const est = planAll().reduce((a, i) => a + (Number(i.cost) || 0), 0);
@@ -211,7 +219,7 @@ function dayPage(d, total) {
     h('header', { class: 'day-head' },
       h('button', { type: 'button', class: 'eyebrow day-edit', 'aria-label': `Day ${d.day}${d.city ? ', ' + d.city : ''}. Change the place name`, onclick: () => daySheet(d) }, `Day ${d.day} of ${total}${d.city ? ' · ' + d.city : ' · Add a place'}`, icon('edit', 12)),
       h('h2', null, fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' }), d.date === realToday() ? pill('Today', 'accent') : null)),
-    card(planTally(d.date), timeline(d.date, isLive(d.date)), btn('Add to this day', () => planSheet({ date: d.date }), 'soft wide', 'plus')),
+    card(planTally(d.date), timeline(d.date, isLive(d.date)), dayButtons(d.date)),
     list.length ? checklistCard('Checklist', list) : null,
     stay || leaving ? stayCard(stay, leaving) : null,
     spendCard(d.date),

@@ -1,4 +1,4 @@
-// Reads the text on a receipt photo, on the phone itself. The photo is never uploaded anywhere:
+// Reads the text on a photo (a receipt, or a page of a plan), on the phone itself. The photo is never uploaded anywhere:
 // the Tesseract text-recognition engine ships inside the app and runs in a background worker.
 
 const BASE = new URL('./vendor/tesseract/', import.meta.url).href;
@@ -157,6 +157,29 @@ export function flatten(canvas) {
   return canvas;
 }
 
+/** True for light text on a dark background, such as a screenshot taken in dark mode. */
+function isDark(canvas) {
+  const { width: w, height: h } = canvas;
+  const cw = Math.max(1, Math.round(w * 0.7)), ch = Math.max(1, Math.round(h * 0.7));
+  const px = canvas.getContext('2d', { willReadFrequently: true }).getImageData(Math.round(w * 0.15), Math.round(h * 0.15), cw, ch).data;
+  const hist = new Uint32Array(256);
+  const step = 4 * Math.max(1, Math.floor((cw * ch) / 40000));
+  let n = 0;
+  for (let i = 0; i < px.length; i += step) { hist[(px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8]++; n++; }
+  let seen = 0;
+  for (let v = 0; v < 256; v++) { seen += hist[v]; if (seen >= n / 2) return v < 96; }
+  return false;
+}
+
+function invert(canvas) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = image.data;
+  for (let i = 0; i < px.length; i += 4) { px[i] = 255 - px[i]; px[i + 1] = 255 - px[i + 1]; px[i + 2] = 255 - px[i + 2]; }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
 const toBlob = (canvas, type, quality) => new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The photo could not be saved'))), type, quality));
 
 /** A smaller JPEG copy of the photo to keep with the expense. */
@@ -171,7 +194,22 @@ export async function shrinkPhoto(file) {
  * Reads a receipt photo. onProgress gets a number from 0 to 1.
  * Returns { text, confidence } where confidence is the engine's own 0 to 100 score.
  */
-export async function readReceipt(file, onProgress) {
+export function readReceipt(file, onProgress) {
+  return read(file, onProgress, (img) => flatten(draw(img, MAX_SIDE, 1100)));
+}
+
+/**
+ * Reads a photo or screenshot of any printed or typed page, such as an itinerary. Dark-mode
+ * screenshots are turned light first. Handwriting is mostly beyond this reader.
+ */
+export function readPage(file, onProgress) {
+  return read(file, onProgress, (img) => {
+    const canvas = draw(img, MAX_SIDE, 1400);
+    return flatten(isDark(canvas) ? invert(canvas) : canvas);
+  });
+}
+
+async function read(file, onProgress, prepare) {
   listener = (m) => {
     if (!onProgress) return;
     if (m.status === 'recognizing text') onProgress(0.3 + 0.7 * (m.progress || 0));
@@ -180,7 +218,7 @@ export async function readReceipt(file, onProgress) {
   try {
     onProgress?.(0.02);
     const img = await decode(file);
-    const canvas = flatten(draw(img, MAX_SIDE, 1100));
+    const canvas = prepare(img);
     const worker = await getWorker();
     const { data } = await worker.recognize(canvas);
     onProgress?.(1);

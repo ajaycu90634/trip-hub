@@ -3,9 +3,11 @@
 // is downloaded and it works wherever the keyboard's dictation works, including with no signal.
 import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
-import { S, people, personIndex, categories, tripDays, planAll, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, addItem, removeItem, putExpense, rerender, go } from './store.js';
+import { S, people, personIndex, categories, tripDays, planAll, planFor, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, saveDayPlan, addItem, removeItem, putExpense, rerender, go } from './store.js';
 import { btn, iconChip, openSheet } from './ui.js';
-import { parseCommand } from './commands.js';
+import { parseCommand, findDay, tidy, wordsToNumbers } from './commands.js';
+import { listPoints, dayToText, planDay } from './daytext.js';
+import { dayEditSheet } from './dayeditor.js';
 import { expenseSheet, quickExpense } from './expenses.js';
 import { planSheet, reviewSheet } from './planner.js';
 import { nowAndNext } from './parts.js';
@@ -26,7 +28,7 @@ function examples() {
   const today = realToday();
   const plans = planAll();
   const open = plans.find((p) => p.date === today && !isPlanDone(p)) || plans.find((p) => !isPlanDone(p));
-  return [open ? `Done ${open.title}` : 'Done Westminster Abbey', 'Spent 12 pounds on lunch', 'Withdrew 100 pounds', 'How much cash?', 'Add dinner at 7 tomorrow', 'Pack an umbrella', 'What’s next?'];
+  return [open ? `Done ${open.title}` : 'Done Westminster Abbey', 'Spent 12 pounds on lunch', 'Withdrew 100 pounds', 'How much cash?', 'Add dinner at 7 tomorrow', 'Edit tomorrow’s plan', 'Pack an umbrella', 'What’s next?'];
 }
 
 export function commandSheet(initial = '') {
@@ -154,6 +156,15 @@ export function commandSheet(initial = '') {
         `${r.to} then owes ${r.from} this amount, less whatever ${r.to} pays for you both.`, [btn('Hand over', save, 'primary grow', 'check')]));
       return;
     }
+    if (r.kind === 'day') {
+      const date = r.said ? r.date : (S.tab === 'plan' ? viewDate() : r.date);
+      const n = planFor(date).length;
+      const open = () => { s.close(); dayEditSheet(date); };
+      run = open;
+      out.replaceChildren(result('edit', 'blue', 'Edit the whole day', shortDay(date), n ? `${n} ${n === 1 ? 'plan' : 'plans'} now. Rewrite them as text, dictate, or read a photo.` : 'Nothing planned yet. Write or dictate the day.',
+        [btn('Open the day', open, 'primary grow', 'edit')]));
+      return;
+    }
     if (r.kind === 'go') {
       const open = () => { s.close(); go(r.tab); };
       run = open;
@@ -177,7 +188,31 @@ export function commandSheet(initial = '') {
     }
   }
 
-  const read = () => show(parseCommand(input.value, context()));
+  /** Several numbered points or lines at once: "tomorrow: 1. breakfast 2. castle 3. lunch". They go into one day. */
+  function showList(text) {
+    if (!/\n|(?:^|\s)(?:1[.)]|one[.):]|(?:one|1) dot|(?:number|point|step) (?:one|1))(?:\s|$)/i.test(text)) return false;
+    const rows = listPoints(text);
+    if (rows.length < 2) return false;
+    const ctx = context();
+    const lead = text.split(/\n|(?:^|\s)(?:1[.)]|one[.):]|(?:one|1) dot|(?:number|point|step) (?:one|1))(?:\s|$)/i)[0];
+    const named = findDay(wordsToNumbers(tidy(lead)), ctx);
+    const date = named.said && dayInfo(named.date) ? named.date : (S.tab === 'plan' || !dayInfo(realToday()) ? viewDate() : realToday());
+    const asText = dayToText(rows);
+    const save = async () => {
+      const now = planFor(date);
+      const undo = await saveDayPlan(date, planDay(now, [dayToText(now), asText].filter(Boolean).join('\n'), { city: dayInfo(date)?.city }));
+      S.viewDate = date;
+      finish(`${rows.length} plans added to ${shortDay(date)}`, undo);
+    };
+    run = save;
+    out.replaceChildren(h('div', { class: 'cmd-card' },
+      h('div', { class: 'cmd-top' }, iconChip('plan', 'blue', 18), h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, 'Add to the plan'), h('div', { class: 'row-title' }, `${rows.length} plans for ${shortDay(date)}`))),
+      h('ol', { class: 'cmd-points' }, rows.map((p) => h('li', null, p.time ? h('span', { class: 'dp-time' }, p.time) : h('span', { class: 'dp-time' }), h('span', null, p.title)))),
+      h('div', { class: 'row gap' }, btn('Edit first', () => { s.close(); dayEditSheet(date, { addText: asText }); }, 'soft grow'), btn(`Add ${rows.length} plans`, save, 'primary grow', 'check'))));
+    return true;
+  }
+
+  const read = () => { run = null; if (!showList(input.value)) show(parseCommand(input.value, context())); };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 220); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); clearTimeout(timer); read(); run?.(); } });
 
