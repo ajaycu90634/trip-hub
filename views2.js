@@ -11,7 +11,7 @@ import { applyUpdate, checkForUpdate, autoUpdate, setAutoUpdate } from './swclie
 import { tripSheet } from './planner.js';
 import { guideSheet } from './guide.js';
 import { welcome } from './views.js';
-import { syncCard } from './syncui.js';
+import { syncCard, storageSheet } from './syncui.js';
 
 /* ---------- Bookings and files ---------- */
 
@@ -43,11 +43,14 @@ export function viewDocs() {
   }
 
   if (!docs.length) {
-    out.push(card(empty('docs', 'No files yet', 'Add tickets, hotel confirmations, visa proof and insurance. Each one is copied onto this phone and opens without internet.',
+    out.push(card(empty('docs', 'No files yet', S.sync.on ? 'Add tickets, hotel confirmations and insurance. Each one opens without internet and is sent, locked, to the other phone. Passports & visa stay on this phone only.' : 'Add tickets, hotel confirmations, visa proof and insurance. Each one is copied onto this phone and opens without internet.',
       btn('Add files', () => addDocuments({}), 'primary', 'clip'))));
     return out;
   }
   out.push(btn('Add files', () => addDocuments({}), 'primary wide', 'clip'));
+  if (S.sync.on) out.push(h('div', { class: 'notice' }, iconChip('lock', 'green', 18),
+    h('div', { class: 'grow' }, 'Files reach the other phone locked, and open offline on both. Passports & visa stay on this phone only.'),
+    h('button', { type: 'button', class: 'link', onclick: storageSheet }, 'Where?')));
   for (const cat of DOC_CATEGORIES) {
     const list = docs.filter((d) => (DOC_CATEGORIES.includes(d.category) ? d.category : 'Other') === cat);
     if (list.length) out.push(card(cardHead(cat, count(String(list.length))), h('ul', { class: 'rows' }, list.map(docRow))));
@@ -184,7 +187,7 @@ export function viewSettings() {
       h('dt', null, 'Protected from clean-up'), h('dd', null, keep),
       h('dt', null, 'Opened from the Home Screen'), h('dd', null, isStandalone() ? 'Yes' : 'No'),
       h('dt', null, 'Space used'), h('dd', null, S.usage != null ? fmtBytes(S.usage) : 'Unknown'),
-      h('dt', null, 'Files kept'), h('dd', null, String(liveDocs().length))),
+      h('dt', null, 'Files kept'), h('dd', null, String(liveDocs().filter((d) => S.have.has(d.id)).length))),
     offlineReady ? null : h('p', { class: 'muted small' }, 'To finish saving the app for offline use, open it once more while you are online.'),
     S.persisted === false ? btn('Ask the phone to protect this data', async () => {
       const ok = await askToKeep();
@@ -199,7 +202,7 @@ export function viewSettings() {
       S.settings.preview ? btn('Stop', async () => { S.settings.preview = ''; S.viewDate = null; await saveSettings(); rerender(); }, 'soft') : null)));
 
   out.push(card(cardHead('About'),
-    h('p', { class: 'muted small' }, `Trip Hub ${APP_VERSION}. Everything is stored on this phone, and receipt photos are read on the phone itself. Nothing is sent anywhere unless you turn on sync, which sends only a locked copy of your trip data to your own private storage.`),
+    h('p', { class: 'muted small' }, `Trip Hub ${APP_VERSION}. Everything is stored on this phone, and receipt photos are read on the phone itself. Nothing is sent anywhere unless you turn on sync, which sends a locked copy of your trip data and files to your own private storage. Files under Passports & visa are never sent.`),
     h('ul', { class: 'rows' },
       action('trash', 'red', 'Erase everything on this phone', 'The plan, ticks, expenses and every file.', eraseAll, true))));
   return out;

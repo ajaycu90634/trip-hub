@@ -3,8 +3,9 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { todayISO } from './util.js';
+import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 
-export const APP_VERSION = '2.2';
+export const APP_VERSION = '2.3';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -14,6 +15,7 @@ export const S = {
   trip: null,
   settings: blankSettings(),
   expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [],
+  have: new Set(),     // ids of the files whose contents are on this phone (a synced file can be listed before it arrives)
   tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
   listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
   persisted: null, usage: null, updateReady: null, updating: false, build: null, updateState: '',
@@ -55,6 +57,24 @@ export const categories = () => S.trip?.meta.categories || M.emptyTrip().meta.ca
 export const methods = () => S.trip?.meta.methods || M.emptyTrip().meta.methods;
 export const liveExpenses = () => S.expenses.filter((e) => !e.deleted);
 export const liveDocs = () => S.docs.filter((d) => !d.deleted);
+/**
+ * Where a file stands with sync: 'private' (never sent), 'off' (sync is off), 'synced', 'sending',
+ * 'big' (too large to send), 'arriving' (listed, contents on their way) or 'waiting' (the other phone has not sent it yet).
+ */
+export function docState(d) {
+  if (!canSyncDoc(d)) return 'private';
+  const have = S.have.has(d.id);
+  if (!have) return d.remote?.path ? 'arriving' : 'waiting';
+  if (d.remote?.path) return 'synced';
+  if (!S.sync.on) return 'off';
+  return (Number(d.size) || 0) > MAX_FILE_BYTES ? 'big' : 'sending';
+}
+/** How many files are in each state, for the sync summary. */
+export function fileCounts() {
+  const out = { private: 0, off: 0, synced: 0, sending: 0, big: 0, arriving: 0, waiting: 0 };
+  for (const d of liveDocs()) out[docState(d)]++;
+  return out;
+}
 /** The days of the trip, with any place name given to a day on a phone. */
 export const tripDays = () => (S.trip?.days || []).map((d) => { const o = S.plan.get(M.dayRecId(d.date)); return o && !o.deleted ? { ...d, city: o.city || '' } : d; });
 export const dayInfo = (date) => tripDays().find((d) => d.date === date) || null;
@@ -110,8 +130,8 @@ export function bothAmounts(e) {
 /* ---------- changing ---------- */
 
 export async function load() {
-  const [trip, settings, expenses, checks, items, edits, docs, plan] = await Promise.all([
-    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'),
+  const [trip, settings, expenses, checks, items, edits, docs, plan, have] = await Promise.all([
+    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'), DB.keys('docdata'),
   ]);
   S.trip = trip || null;
   if (settings) Object.assign(S.settings, settings);
@@ -121,6 +141,7 @@ export async function load() {
   S.edits = new Map(edits.map((e) => [e.id, e]));
   S.docs = docs;
   S.plan = new Map(plan.map((p) => [p.id, p]));
+  S.have = new Set(have);
 }
 
 export async function saveSettings() { await DB.kvSet('settings', S.settings); }
@@ -190,13 +211,31 @@ export async function setDayCity(date, city) {
 export async function saveDoc(meta, buf) {
   await DB.putDoc(meta, buf);
   S.docs.push(meta);
+  S.have.add(meta.id);
+  touch();
 }
 
 export async function deleteDoc(meta) {
+  // The note of where it was stored is kept, so sync can remove the stored copy too.
   const tomb = { ...meta, deleted: true, at: Date.now() };
   await DB.put('docs', tomb);
   await DB.del('docdata', meta.id);
   S.docs = S.docs.map((d) => (d.id === meta.id ? tomb : d));
+  S.have.delete(meta.id);
+  touch();
+}
+
+/** Keeps the contents of a file that sync fetched. Its details are already known. */
+export async function storeDocBytes(meta, buf) {
+  await DB.putDoc(meta, buf);
+  S.have.add(meta.id);
+}
+
+/** Saves changed details of a file (for example where sync stored it). `tellOthers` sends them to the other phone. */
+export async function updateDocMeta(meta, tellOthers = false) {
+  await DB.put('docs', meta);
+  S.docs = S.docs.map((d) => (d.id === meta.id ? meta : d));
+  if (tellOthers) touch();
 }
 
 export async function setTrip(trip) {
@@ -243,6 +282,6 @@ export async function askToKeep() {
 
 export async function wipeAll() {
   await DB.wipe();
-  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [], viewDate: null, sync: blankSync() });
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), docs: [], have: new Set(), viewDate: null, sync: blankSync() });
   for (const fn of wipeListeners) fn();
 }

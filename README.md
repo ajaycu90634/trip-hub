@@ -11,7 +11,8 @@ tickets and shared expenses on the phone, so it works with no signal.
   fills in the amount, the shop and the date.
 
 - **Phone sync** (optional): the two phones keep each other up to date through a private
-  GitHub repository that you own.
+  GitHub repository that you own. Trip data and files are encrypted on the phone before they
+  are sent; files in the Passports & visa folder are never sent.
 
 ## Privacy
 

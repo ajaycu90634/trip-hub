@@ -4,6 +4,7 @@ import * as M from './model.js';
 import { h, toast, todayISO, pickFiles, shareFile, b64encode, b64decode, isIOS } from './util.js';
 import { S, people, liveDocs, setTrip, saveSettings, askToKeep, refreshStorage, rerender, go, wipeAll, touch } from './store.js';
 import { openSheet, askConfirm } from './ui.js';
+import { canSyncDoc } from './synccore.js';
 
 export async function importFromPicker() {
   // On an iPhone the picker greys out anything it does not recognise as one of the listed kinds,
@@ -50,8 +51,9 @@ export async function importFiles(files) {
 /**
  * Merges another copy of the data into this phone: a changes file, a backup, or what sync fetched.
  * The newest change wins, record by record. Returns a sentence for the user and how much changed.
+ * `viaSync`: the copy came from sync, so files are listed here even before their contents arrive.
  */
-export async function mergeBackup(b) {
+export async function mergeBackup(b, { viaSync = false } = {}) {
   const parts = [];
   let count = 0;
   const fx = b.shared?.fx;
@@ -82,15 +84,20 @@ export async function mergeBackup(b) {
   await mergeInto('plan', [...S.plan.values()], b.plan, ['plan change', 'plan changes'], (r) => { S.plan = new Map(r.map((e) => [e.id, e])); });
   let docCount = 0;
   for (const meta of b.docs || []) {
+    if (!meta || meta.id == null) continue;
+    if (viaSync && !canSyncDoc(meta)) continue; // files from the private folder are never taken from the stored copy
     const cur = S.docs.find((d) => d.id === meta.id);
     if (cur && (Number(cur.at) || 0) >= (Number(meta.at) || 0)) continue;
     if (meta.deleted) {
-      if (!cur) continue;
+      // From a file, a deletion of something this phone never had is ignored. From sync it is kept,
+      // so both phones hold the same list and neither keeps re-sending it.
+      if (!cur && !viaSync) continue;
       await DB.put('docs', meta); await DB.del('docdata', meta.id);
+      S.have.delete(meta.id);
     } else {
       const data = b.files?.[meta.id];
-      if (data) await DB.putDoc(meta, b64decode(data));
-      else if (cur && !cur.deleted) await DB.put('docs', meta);
+      if (data) { await DB.putDoc(meta, b64decode(data)); S.have.add(meta.id); }
+      else if (viaSync || (cur && !cur.deleted)) await DB.put('docs', meta);
       else continue;
     }
     S.docs = cur ? S.docs.map((d) => (d.id === meta.id ? meta : d)) : [...S.docs, meta];
@@ -100,14 +107,19 @@ export async function mergeBackup(b) {
   return { summary: parts.length ? 'Added ' + parts.join(', ') : 'Nothing new', count: count + docCount };
 }
 
-/** Everything the other phone needs, without files: the plan and changes to it, expenses, ticks, items, booking details. */
-export function buildSnapshot() {
-  return {
+/**
+ * Everything the other phone needs: the plan and changes to it, expenses, ticks, items, booking details.
+ * `withDocs` adds the list of files that sync may carry (never the private folder); their contents travel separately.
+ */
+export function buildSnapshot({ withDocs = false } = {}) {
+  const out = {
     format: 'triphub-backup', version: 1, exportedAt: Date.now(), from: S.settings.me || '',
     trip: S.trip, tripAt: S.settings.tripAt || 0,
     shared: S.settings.fx ? { fx: { value: S.settings.fx, at: S.settings.fxAt || 1 } } : {},
     expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()], plan: [...S.plan.values()],
   };
+  if (withDocs) out.docs = S.docs.filter(canSyncDoc);
+  return out;
 }
 
 export async function exportBackup(withDocs) {
@@ -117,7 +129,7 @@ export async function exportBackup(withDocs) {
     out.files = {};
     for (const d of liveDocs()) {
       const rec = await DB.get('docdata', d.id);
-      if (rec?.buf) out.files[d.id] = b64encode(rec.buf);
+      if (rec?.buf) out.files[d.id] = b64encode(rec.buf); // a synced file that has not arrived yet is left out
     }
   }
   const who = (S.settings.me || 'phone').toLowerCase();

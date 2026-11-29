@@ -111,7 +111,7 @@ export function expenseSheet(seed = {}, { receiptFile = null } = {}) {
     if (rc.state === 'none' && rc.docId) {
       const meta = liveDocs().find((d) => d.id === rc.docId);
       slot.replaceChildren(h('div', { class: 'rcpt' }, iconChip('receipt', 'green', 22),
-        h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Receipt attached'), h('div', { class: 'row-sub' }, 'Kept on this phone')),
+        h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Receipt attached'), h('div', { class: 'row-sub' }, S.sync.on ? 'Opens offline, on both phones' : 'Kept on this phone')),
         btn('View', () => openDoc(meta), 'soft small')));
       return;
     }

@@ -51,6 +51,10 @@ export async function all(store) {
   const db = await open();
   return wrap(db.transaction(store).objectStore(store).getAll());
 }
+export async function keys(store) {
+  const db = await open();
+  return wrap(db.transaction(store).objectStore(store).getAllKeys());
+}
 export async function get(store, id) {
   const db = await open();
   return wrap(db.transaction(store).objectStore(store).get(id));

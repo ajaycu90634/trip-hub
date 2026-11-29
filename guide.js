@@ -15,7 +15,7 @@ export function guideSheet() {
       about('today', 'blue', 'Today', 'What is on now and next, today’s checklist and today’s spending. Before the trip it counts the days and shows what is left to get ready.'),
       about('plan', 'green', 'Plan', 'One page for each day. "Add to this day" puts a plan in. Tap a plan to change it, and tap its circle once you have done it. "Review" shows what you did and what you missed.'),
       about('lists', 'violet', 'Lists', 'Things to do before you go, packing, and a checklist for each day.'),
-      about('docs', 'amber', 'Docs', 'Your bookings with their reference numbers, and tickets or confirmations saved so they open with no signal.'),
+      about('docs', 'amber', 'Docs', 'Your bookings with their reference numbers, and tickets or confirmations saved so they open with no signal. With sync on they reach the other phone too, except anything filed under Passports & visa.'),
       about('money', 'pink', 'Money', 'Scan a receipt or type an expense. Totals show in pounds and rupees, and it works out who owes whom.'),
       about('plus', 'blue', 'The + button', 'Adds a receipt, an expense, a plan, a checklist item, a file or a booking from any screen.'),
       about('settings', 'slate', 'The round button, top right', 'Settings, phone sync and app updates. Its dot is green when both phones are up to date.')),
@@ -55,7 +55,7 @@ export function setupCard() {
     isIOS() ? { done: isStandalone(), icon: 'phone', tone: 'blue', title: 'Add Trip Hub to the Home Screen', sub: 'It then opens like an app and keeps its data.', run: homeScreenSheet } : null,
     { done: planAll().length > 0, icon: 'plan', tone: 'green', title: 'Build the plan', sub: 'Add what you want to do each day.', run: () => go('plan') },
     { done: S.sync.on, icon: 'refresh', tone: 'violet', title: 'Turn on phone sync', sub: 'Each phone then updates the other on its own.', run: () => setupSheet() },
-    { done: liveDocs().length > 0, icon: 'clip', tone: 'amber', title: 'Add tickets and confirmations', sub: 'Saved on this phone, so they open with no signal.', run: () => addDocuments({}) },
+    { done: liveDocs().length > 0, icon: 'clip', tone: 'amber', title: 'Add tickets and confirmations', sub: 'They open with no signal, on both phones when sync is on.', run: () => addDocuments({}) },
   ].filter(Boolean);
   const left = steps.filter((s) => !s.done);
   if (!left.length) return null;

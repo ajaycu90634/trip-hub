@@ -2,7 +2,9 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { h, icon, toast, fmtDate, fmtBytes, pickFiles, shareFile } from './util.js';
-import { S, DOC_CATEGORIES, liveDocs, phase, realToday, putBookingEdit, saveDoc, deleteDoc, rerender, go, refreshStorage, askToKeep } from './store.js';
+import { S, DOC_CATEGORIES, liveDocs, docState, phase, realToday, putBookingEdit, saveDoc, deleteDoc, rerender, go, refreshStorage, askToKeep } from './store.js';
+import { fetchDocNow } from './sync.js';
+import { PRIVATE_FOLDER } from './synccore.js';
 import { btn, field, group, segmented, iconChip, pill, openSheet, askConfirm, askText } from './ui.js';
 import { bookingIcon } from './parts.js';
 import { expenseSheet } from './expenses.js';
@@ -27,11 +29,21 @@ export function bookingRow(b) {
     h('div', { class: 'row-amt' }, statusPill(b.status), n ? h('span', { class: 'amount-sub clipcount' }, icon('clip', 13), String(n)) : null)));
 }
 
+/** A few words on where a file stands with sync, and the colour for them. */
+const DOC_STATES = {
+  private: ['This phone only', 'slate'], synced: ['Synced', 'green'], sending: ['Waiting to send', 'amber'],
+  big: ['Too large to sync', 'amber'], arriving: ['Arriving', 'amber'], waiting: ['Not sent by the other phone yet', 'amber'], off: ['', ''],
+};
+
 export function docRow(d) {
-  return h('li', null, h('button', { type: 'button', class: 'rowitem', onclick: () => openDoc(d) },
-    iconChip(isImage(d) ? 'image' : 'file', isImage(d) ? 'pink' : 'blue'),
+  const state = docState(d);
+  const [label, tone] = DOC_STATES[state];
+  const here = S.have.has(d.id);
+  return h('li', null, h('button', { type: 'button', class: 'rowitem' + (here ? '' : ' not-here'), onclick: () => openDoc(d) },
+    iconChip(!here ? 'download' : isImage(d) ? 'image' : 'file', !here ? 'slate' : isImage(d) ? 'pink' : 'blue'),
     h('div', { class: 'grow' }, h('div', { class: 'row-title breakable' }, d.name),
-      h('div', { class: 'row-sub' }, `${fmtBytes(d.size)} · added ${fmtDate(new Date(d.added).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })}`)),
+      h('div', { class: 'row-sub' }, `${fmtBytes(d.size)} · added ${fmtDate(new Date(d.added).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })}`,
+        label ? h('span', { class: 'docstate ' + tone }, state === 'private' ? icon('lock', 11) : state === 'synced' ? icon('check', 11) : null, label) : null)),
     h('span', { class: 'chev' }, icon('right', 18))));
 }
 
@@ -90,7 +102,7 @@ function guessFolder(name, fallback) {
   if (/passport|visa|evisa|ukvi|share.?code/.test(n)) return 'Passports & visa';
   if (/train|rail|lner|scotrail|gwr|avanti/.test(n)) return 'Trains & tours';
   if (/flight|boarding|e-?ticket|airline|airways/.test(n)) return 'Flights';
-  if (/hotel|reservation|accommodation|stay/.test(n)) return 'Hotels';
+  if (/hotel|reservation|accommodation|stay|radisson|novotel|leonardo|hilton|marriott|hyatt|ibis|premier.?inn|travelodge|holiday.?inn|airbnb|agoda|booking\.com/.test(n)) return 'Hotels';
   if (/tour|voucher|ticket|castle|tower/.test(n)) return 'Trains & tours';
   if (/insur|policy/.test(n)) return 'Insurance';
   if (/receipt|invoice|bill|payment/.test(n)) return 'Receipts';
@@ -109,7 +121,8 @@ export async function addDocuments({ bookingId = '', category = '', files = null
   const rows = files.map((file) => ({ file, name: file.name, category: category || guessFolder(file.name) }));
   const tooBig = rows.filter((r) => r.file.size > 40 * 1048576);
   const body = [
-    h('p', { class: 'muted' }, 'Each file is copied onto this phone so it opens without internet. The original stays where it is.'),
+    h('p', { class: 'muted' }, 'Each file is copied onto this phone so it opens without internet. The original stays where it is.',
+      S.sync.on ? ` It is also locked and sent to the other phone, unless you put it in ${PRIVATE_FOLDER}, which never leaves this phone.` : ''),
     tooBig.length ? h('div', { class: 'notice' }, `${tooBig.length === 1 ? 'One file is' : tooBig.length + ' files are'} over 40 MB and may be slow to open.`) : null,
     ...rows.map((r) => h('div', { class: 'docdraft' },
       field('Name', h('input', { class: 'input', value: r.name, oninput: (e) => { r.name = e.target.value; } }), fmtBytes(r.file.size)),
@@ -137,8 +150,14 @@ export async function addDocuments({ bookingId = '', category = '', files = null
 }
 
 export async function openDoc(meta) {
-  const rec = await DB.get('docdata', meta.id);
-  if (!rec?.buf) { toast('This file is not on this phone'); return; }
+  let rec = await DB.get('docdata', meta.id);
+  if (!rec?.buf && meta.remote?.path) {
+    // Listed by sync but not fetched yet: fetch it now.
+    toast('Fetching this file…');
+    try { if (await fetchDocNow(meta)) { rec = await DB.get('docdata', meta.id); rerender(); } }
+    catch (err) { toast(err?.kind === 'network' ? 'No connection. This file has not been fetched to this phone yet.' : (err?.message || 'Could not fetch this file.')); return; }
+  }
+  if (!rec?.buf) { toast(meta.remote?.path ? 'This file could not be fetched yet' : 'The other phone has not sent this file yet. Open Trip Hub there while online.'); return; }
   const root = document.getElementById('overlay');
   let pdf = null, url = null;
   const stage = h('div', { class: 'viewer-stage' });
@@ -149,7 +168,8 @@ export async function openDoc(meta) {
     h('div', { class: 'viewer-title' }, meta.name), tools,
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Share or save a copy', onclick: () => shareFile(meta.name, meta.type, rec.buf) }, icon('share')),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Delete this file', onclick: async () => {
-      if (!(await askConfirm('Delete this file?', `"${meta.name}" will be removed from this phone. A copy in iCloud Drive is not touched.`, 'Delete', true))) return;
+      const both = S.sync.on && docState(meta) !== 'private';
+      if (!(await askConfirm('Delete this file?', `"${meta.name}" will be removed from ${both ? 'both phones and the stored copy' : 'this phone'}. A copy in iCloud Drive is not touched.`, 'Delete', true))) return;
       await deleteDoc(meta);
       close(); rerender(); refreshStorage();
     } }, icon('trash')));

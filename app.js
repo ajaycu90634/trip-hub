@@ -1,7 +1,7 @@
 // Trip Hub: start-up, the floating tab bar, and drawing whichever screen is showing.
 // Testing switches in the address: ?nosw runs without the offline copy, ?still turns animations off.
 import { h, icon, reducedMotion } from './util.js';
-import { S, APP_VERSION, load, setRenderer, setNavigator, runMounts, refreshStorage, people, personIndex } from './store.js';
+import { S, APP_VERSION, load, setRenderer, setNavigator, runMounts, refreshStorage, people, personIndex, fileCounts } from './store.js';
 import { avatar, iconChip, openSheet } from './ui.js';
 import { viewToday, viewPlan, viewLists } from './views.js';
 import { viewDocs, viewMoney, viewSettings } from './views2.js';
@@ -61,7 +61,8 @@ function paintChrome() {
   meBtn.classList.toggle('plain', inSettings || !me);
   // A small dot on the button shows sync at a glance: green up to date, amber waiting, red needs attention.
   const sy = S.sync;
-  meBtn.dataset.sync = !sy.on || inSettings ? '' : sy.state === 'error' ? 'error' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' ? 'waiting' : 'ok';
+  const fc = sy.on ? fileCounts() : null;
+  meBtn.dataset.sync = !sy.on || inSettings ? '' : sy.state === 'error' ? 'error' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' || fc.sending || fc.arriving ? 'waiting' : 'ok';
   // Until this phone has a trip there is one setup screen, so the tab bar would only repeat it.
   $('#dock').hidden = !S.trip;
   $('#fab').hidden = !S.trip || inSettings;
@@ -121,7 +122,7 @@ async function boot() {
     const a = document.activeElement;
     const typing = a && a.closest?.('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
     // The first screen also shows whether sync is connected.
-    if ((S.tab === 'settings' || !S.trip) && !typing) render();
+    if ((S.tab === 'settings' || !S.trip || (S.tab === 'docs' && S.docsTab === 'Files')) && !typing) render();
   });
   startSync();
 }

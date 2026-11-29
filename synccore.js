@@ -66,6 +66,56 @@ export async function open(text, secret) {
   return JSON.parse(dec.decode(bytes));
 }
 
+/* ---------- files: locked one at a time ---------- */
+
+const FILE_MAGIC = 'TRIP HUB ENCRYPTED FILE v1';
+const FILE_NOTE = 'Locked on the phone with AES-256-GCM before upload. Only Trip Hub with your setup code can open it.';
+
+/**
+ * Turns a file's bytes into locked text. It is kept as text on purpose: opened on GitHub it shows
+ * the two lines above and then scrambled letters, so anyone can see it is not the file itself.
+ */
+export async function sealFile(buf, secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(secret), buf));
+  const all = new Uint8Array(iv.length + data.length);
+  all.set(iv);
+  all.set(data, iv.length);
+  return `${FILE_MAGIC}\n${FILE_NOTE}\n\n${toB64(all).replace(/(.{76})/g, '$1\n')}\n`;
+}
+
+/** Reverses sealFile(). Resolves with the file's bytes (an ArrayBuffer). */
+export async function openFile(text, secret) {
+  const s = String(text);
+  const gap = s.indexOf('\n\n');
+  if (!s.startsWith(FILE_MAGIC) || gap < 0) throw new SyncError('key', 'The stored file is not a Trip Hub file.');
+  let all;
+  try { all = fromB64(s.slice(gap + 2)); } catch { throw new SyncError('key', 'The stored file is damaged.'); }
+  try { return await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.subarray(0, 12) }, await keyFrom(secret), all.subarray(12)); }
+  catch { throw new SyncError('key', 'This file was locked with a different setup code.'); }
+}
+
+/** Files in this folder never leave the phone. */
+export const PRIVATE_FOLDER = 'Passports & visa';
+export const canSyncDoc = (d) => !!d && d.category !== PRIVATE_FOLDER;
+/** Files larger than this stay on the phone that added them. */
+export const MAX_FILE_BYTES = 10 * 1048576;
+export const FILE_ROOT = 'files';
+/** The folder in the repository for each folder in the app. */
+export const REPO_FOLDERS = { Flights: 'flights', Hotels: 'hotels', 'Trains & tours': 'trains-and-tours', Insurance: 'insurance', Receipts: 'receipts', Other: 'other' };
+
+/**
+ * Where a file is kept in the repository, for example files/flights/boarding-pass--3f2a9c1b.pdf.enc.
+ * The folder and name are readable so files can be found; the contents are locked.
+ */
+export function filePath(doc) {
+  const folder = REPO_FOLDERS[doc.category] || 'other';
+  const m = String(doc.name || '').match(/^(.*?)(\.[A-Za-z0-9]{1,6})?$/);
+  const stem = (m?.[1] || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'file';
+  const id = String(doc.id || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || 'x';
+  return `${FILE_ROOT}/${folder}/${stem}--${id}${(m?.[2] || '').toLowerCase()}.enc`;
+}
+
 /* ---------- what a copy contains ---------- */
 
 /**
@@ -77,7 +127,7 @@ export function signature(s) {
   return [
     'trip:' + (s?.trip ? Number(s.tripAt) || 0 : 'none'),
     'fx:' + (Number(s?.shared?.fx?.at) || 0),
-    part(s?.expenses), part(s?.checks), part(s?.items), part(s?.bookings), part(s?.plan),
+    part(s?.expenses), part(s?.checks), part(s?.items), part(s?.bookings), part(s?.plan), part(s?.docs),
   ].join('|');
 }
 
@@ -119,6 +169,11 @@ function httpError(res) {
  * read(etag) -> { unchanged } | { missing } | { text, sha, etag }
  * write(text, sha) -> { sha } | { conflict }
  * check() -> resolves if the repository is visible with this token
+ * Files kept beside the main copy, by their path in the repository:
+ * putFile(path, text, sha) -> { sha } | { conflict }
+ * getFile(path) -> { text } | { missing }
+ * statFile(path) -> { sha, size } | { missing }
+ * deleteFile(path, sha) -> { ok } | { missing } | { conflict }
  */
 export function githubRemote({ api = 'https://api.github.com', repo, path = 'trip-hub-sync.json', token, fetchFn = (...a) => fetch(...a) }) {
   if (!validRepo(repo)) throw new SyncError('code', 'The repository should look like "name/trip-hub-data".');
@@ -129,6 +184,9 @@ export function githubRemote({ api = 'https://api.github.com', repo, path = 'tri
     try { return await fetchFn(target, { cache: 'no-store', ...init }); }
     catch { throw new SyncError('network', 'No connection.'); }
   };
+  const fileUrl = (p) => `${base}/contents/${String(p).split('/').map(encodeURIComponent).join('/')}`;
+  const committer = { name: 'Trip Hub', email: 'trip-hub@users.noreply.github.com' };
+  const json = { ...headers, 'Content-Type': 'application/json' };
   return {
     async check() {
       const res = await call(base, { headers });
@@ -154,7 +212,109 @@ export function githubRemote({ api = 'https://api.github.com', repo, path = 'tri
       const out = await res.json();
       return { sha: out.content?.sha || '' };
     },
+    async putFile(p, text, sha) {
+      const body = { message: `Trip Hub file: ${p}`, content: toB64(enc.encode(text)), committer };
+      if (sha) body.sha = sha;
+      const res = await call(fileUrl(p), { method: 'PUT', headers: json, body: JSON.stringify(body) });
+      if (res.status === 409 || res.status === 422) return { conflict: true };
+      if (!res.ok) throw httpError(res);
+      const out = await res.json();
+      return { sha: out.content?.sha || '' };
+    },
+    async getFile(p) {
+      // The "raw" form is the only one GitHub offers for files over 1 MB, and it answers without a redirect.
+      const res = await call(fileUrl(p), { headers: { ...headers, Accept: 'application/vnd.github.raw+json' } });
+      if (res.status === 404) return { missing: true };
+      if (!res.ok) throw httpError(res);
+      return { text: await res.text() };
+    },
+    async statFile(p) {
+      const res = await call(fileUrl(p), { headers });
+      if (res.status === 404) return { missing: true };
+      if (!res.ok) throw httpError(res);
+      const body = await res.json();
+      return { sha: body.sha || '', size: Number(body.size) || 0 };
+    },
+    async deleteFile(p, sha) {
+      const res = await call(fileUrl(p), { method: 'DELETE', headers: json, body: JSON.stringify({ message: `Trip Hub file removed: ${p}`, sha, committer }) });
+      if (res.status === 404) return { missing: true };
+      if (res.status === 409 || res.status === 422) return { conflict: true };
+      if (!res.ok) throw httpError(res);
+      return { ok: true };
+    },
   };
+}
+
+/* ---------- one pass over the files ---------- */
+
+/**
+ * Sends files this phone has that the repository lacks, fetches files it lacks, and removes
+ * stored files that were deleted. A few at a time, so the rest of sync is not held up.
+ *
+ * remote: putFile, getFile, statFile, deleteFile as above
+ * local:  docs() -> the files' details, deleted ones included (never ones from the private folder)
+ *         has(id) -> whether the file itself is on this phone
+ *         read(id) -> its bytes
+ *         store(doc, bytes) -> keep a fetched file
+ *         update(doc, tellOthers) -> save changed details; tellOthers when the other phone needs them
+ * Returns counts, and `more` when there is still work for another pass.
+ */
+export async function syncFiles({ remote, local, secret, max = 3 }) {
+  const out = { uploaded: 0, downloaded: 0, removed: 0, waiting: 0, tooBig: 0, failed: 0, more: false };
+  let moved = 0;
+  // A write can be refused because the other phone saved something at the same moment. Look again and retry.
+  const put = async (path, text) => {
+    let sha;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await remote.putFile(path, text, sha);
+      if (!res.conflict) return res;
+      const st = await remote.statFile(path);
+      sha = st.missing ? undefined : st.sha;
+    }
+    return { conflict: true };
+  };
+  for (const d of await local.docs()) {
+    if (!canSyncDoc(d)) continue;
+    const path = d.remote?.path;
+    if (d.deleted) {
+      if (!path || d.remote.gone) continue;
+      if (moved >= max) { out.more = true; continue; }
+      moved++;
+      let res = await remote.deleteFile(path, d.remote.sha);
+      if (res.conflict) {
+        const st = await remote.statFile(path);
+        res = st.missing ? { missing: true } : await remote.deleteFile(path, st.sha);
+      }
+      if (res.conflict) { out.failed++; continue; }
+      await local.update({ ...d, remote: { ...d.remote, gone: true } }, false);
+      out.removed++;
+      continue;
+    }
+    const have = await local.has(d.id);
+    if (have && !path) {
+      if ((Number(d.size) || 0) > MAX_FILE_BYTES) { out.tooBig++; continue; }
+      if (moved >= max) { out.more = true; continue; }
+      moved++;
+      const bytes = await local.read(d.id);
+      if (!bytes) { out.failed++; continue; }
+      const text = await sealFile(bytes, secret);
+      const to = filePath(d);
+      const res = await put(to, text);
+      if (res.conflict) { out.failed++; continue; }
+      await local.update({ ...d, remote: { path: to, sha: res.sha, size: text.length, at: Date.now() }, at: Date.now() }, true);
+      out.uploaded++;
+    } else if (!have && path) {
+      if (moved >= max) { out.more = true; continue; }
+      moved++;
+      const got = await remote.getFile(path);
+      if (got.missing) { out.waiting++; continue; }
+      let bytes;
+      try { bytes = await openFile(got.text, secret); } catch { out.failed++; continue; }
+      await local.store(d, bytes);
+      out.downloaded++;
+    } else if (!have) out.waiting++; // the phone that added it has not sent it yet
+  }
+  return out;
 }
 
 /* ---------- one round of sync ---------- */
