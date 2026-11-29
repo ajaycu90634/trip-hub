@@ -5,7 +5,7 @@ import * as M from './model.js';
 import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 
-export const APP_VERSION = '2.3';
+export const APP_VERSION = '2.4';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });

@@ -65,13 +65,21 @@ export function viewMoney() {
   const p = people();
   const sum = M.summarize(S.expenses, p);
   const fx = fxRate();
+  const budget = S.trip.budget || [];
+  const totalBudget = budget.reduce((a, b) => a + Math.round((Number(b.amount) || 0) * 100), 0);
+  const left = totalBudget - sum.spent;
+  const whole = M.money(sum.spent);
+  const stat = (label, value, tone = '') => h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, label), h('span', { class: 'stat-value ' + tone }, value));
   const out = [
     pageHead(null, 'Money'),
-    h('section', { class: 'hero money' },
-      h('div', { class: 'hero-kicker' }, 'Spent so far'),
-      h('div', { class: 'hero-num' }, M.money(sum.spent)),
-      h('div', { class: 'hero-second' }, M.rupees(sum.spent, fx)),
-      h('button', { type: 'button', class: 'hero-chip', onclick: () => go('settings') }, `₹${fx} to £1`, icon('right', 13))),
+    h('section', { class: 'card bal' },
+      h('div', { class: 'bal-top' }, h('span', { class: 'eyebrow' }, 'Spent so far'),
+        h('button', { type: 'button', class: 'hero-chip', 'aria-label': `Rupee rate: ${fx} to the pound. Change it in Settings`, onclick: () => go('settings') }, `₹${fx} to £1`, icon('right', 12))),
+      h('div', { class: 'bal-amt' }, whole.slice(0, -3), h('span', null, whole.slice(-3))),
+      h('div', { class: 'bal-sub' }, `≈ ${M.rupees(sum.spent, fx)}`),
+      h('div', { class: 'stats3' },
+        stat(`${p[0]} paid`, M.money(sum.paid[0])), stat(`${p[1]} paid`, M.money(sum.paid[1])),
+        totalBudget ? stat(left >= 0 ? 'Budget left' : 'Over budget', M.money(Math.abs(left)), left >= 0 ? 'good' : 'bad') : stat('Expenses', String(sum.count)))),
     h('div', { class: 'row gap' }, btn('Scan receipt', () => scanReceipt(), 'primary grow', 'camera'), btn('Add expense', () => expenseSheet({}), 'soft grow', 'plus')),
     card(
       h('div', { class: 'balance' },
@@ -84,11 +92,9 @@ export function viewMoney() {
         h('div', { class: 'duo-line' }, h('span', null, 'Share'), h('span', { class: 'amount' }, M.money(sum.share[i]))))))),
   ];
 
-  const budget = S.trip.budget || [];
   const capOf = (c) => Math.round((Number(budget.find((b) => b.category === c)?.amount) || 0) * 100);
   const cats = [...new Set([...budget.filter((b) => Number(b.amount) > 0).map((b) => b.category), ...Object.keys(sum.byCategory)])]
     .sort((a, b) => (sum.byCategory[b] || 0) - (sum.byCategory[a] || 0) || capOf(b) - capOf(a));
-  const totalBudget = budget.reduce((a, b) => a + Math.round((Number(b.amount) || 0) * 100), 0);
   if (cats.length) {
     const shown = S.budgetOpen ? cats : cats.slice(0, 4);
     out.push(card(
@@ -100,7 +106,7 @@ export function viewMoney() {
         const [name, tone] = categoryIcon(c);
         return h('li', null, iconChip(name, tone, 18),
           h('div', { class: 'grow' },
-            h('div', { class: 'budget-line' }, h('span', { class: 'row-title' }, c), h('span', { class: 'amount-sub' }, cap ? `${M.money(spent)} of ${M.money(cap)}` : `${M.money(spent)} · no budget`)),
+            h('div', { class: 'budget-line' }, h('span', { class: 'row-title' }, c, cap && spent > cap ? pill('Over', 'bad') : null), h('span', { class: 'amount-sub' }, cap ? `${M.money(spent)} of ${M.money(cap)}` : `${M.money(spent)} · no budget`)),
             bar(cap ? spent / cap : spent ? 1 : 0, cap && spent > cap ? 'red' : tone)));
       })),
       cats.length > 4 ? h('button', { type: 'button', class: 'link center', onclick: () => { S.budgetOpen = !S.budgetOpen; rerender(); } }, S.budgetOpen ? 'Show fewer' : `Show all ${cats.length} categories`) : null));

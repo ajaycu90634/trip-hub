@@ -99,6 +99,7 @@ export function ring(done, total, { size = 64, stroke = 7, tone = '', label = ''
     if (offset != null) {
       el.setAttribute('stroke-dasharray', c.toFixed(2));
       el.setAttribute('stroke-dashoffset', (c * (1 - offset)).toFixed(2));
+      el.style.setProperty('--c', c.toFixed(2));
       el.setAttribute('stroke-linecap', 'round');
       el.setAttribute('transform', `rotate(-90 ${size / 2} ${size / 2})`);
     }

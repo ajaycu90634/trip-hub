@@ -11,6 +11,7 @@ import { setupSheet } from './syncui.js';
 import { syncSummary } from './sync.js';
 import { planSheet, daySheet, tripSheet, reviewSheet, planProgress } from './planner.js';
 import { guideSheet, fileHelpSheet, setupCard } from './guide.js';
+import { commandSheet } from './commandui.js';
 
 const dayMonth = { weekday: 'short', day: 'numeric', month: 'short' };
 const shortRange = (a, b) => `${fmtDate(a, dayMonth)} to ${fmtDate(b, dayMonth)} ${b.slice(0, 4)}`;
@@ -51,12 +52,13 @@ function whoCard() {
 }
 
 function quickActions() {
-  const qa = (label, name, tone, run) => h('button', { type: 'button', class: 'qa', onclick: run }, iconChip(name, tone, 22), h('span', null, label));
-  return h('div', { class: 'quick' },
+  const qa = (label, name, tone, run) => h('button', { type: 'button', class: 'qa', onclick: run }, iconChip(name, tone, 18), h('span', null, label));
+  return [h('button', { type: 'button', class: 'cmdbar', onclick: () => commandSheet() }, icon('mic', 18), h('span', null, 'Say or type what you did or spent'), icon('right', 16)),
+  h('div', { class: 'quick' },
     qa('Scan receipt', 'camera', 'blue', () => scanReceipt()),
     qa('Add expense', 'plus', 'green', () => expenseSheet({})),
     qa('Add file', 'clip', 'violet', () => addDocuments({})),
-    qa('Bookings', 'ticket', 'amber', () => { S.docsTab = 'Bookings'; go('docs'); }));
+    qa('Bookings', 'ticket', 'amber', () => { S.docsTab = 'Bookings'; go('docs'); }))];
 }
 
 function checklistCard(title, list, more) {
@@ -96,7 +98,8 @@ export function viewToday() {
     return out;
   }
   const body = ph === 'before' ? beforeTrip(t, today) : ph === 'after' ? afterTrip(t) : duringTrip(t, today, info);
-  return [...out, body[0], ...prompts, ...body.slice(1)];
+  // The main card, then the command bar and quick actions, then any one-time prompts, then the rest.
+  return [...out, body[0], body[1], ...prompts, ...body.slice(2)];
 }
 
 function beforeTrip(t, today) {
@@ -265,7 +268,6 @@ export function viewLists() {
   const tabs = [...named, 'Daily'];
   if (!tabs.includes(S.listTab)) S.listTab = tabs[0];
   const mine = (i) => S.owner === 'All' || i.owner === 'Both' || !i.owner || i.owner === S.owner;
-  const shown = (list) => (S.hideDone ? list.filter((i) => !isDone(i.id)) : list);
   const out = [
     pageHead(null, 'Checklists'),
     segmented(tabs.map((t) => [t, LIST_LABELS[t] || t]), S.listTab, (v) => { S.listTab = v; S.scroll.lists = 0; rerender({ top: true }); }, 'lists'),
@@ -278,14 +280,24 @@ export function viewLists() {
     })(),
   ];
 
+  // A slim tally, then what is still open, then what is done in a quieter block of its own.
+  const groups = (list, tone, emptyText, add) => {
+    const done = doneOf(list);
+    const open = list.filter((i) => !isDone(i.id));
+    const ticked = list.filter((i) => isDone(i.id));
+    return [
+      h('div', { class: 'listhead' },
+        h('div', { class: 'listhead-top' }, h('span', { class: 'listhead-big' }, `${done} of ${list.length}`, h('small', null, 'done')),
+          h('span', { class: 'muted small' }, list.length && done === list.length ? 'All finished' : `${list.length - done} left${S.owner === 'All' ? '' : ' for ' + S.owner}`)),
+        bar(list.length ? done / list.length : 0, tone)),
+      card(open.length ? h('ul', { class: 'checks' }, open.map(checkRow)) : h('p', { class: 'muted small' }, list.length ? 'Everything here is ticked.' : emptyText), add),
+      ticked.length && !S.hideDone ? h('section', { class: 'card quiet' }, h('div', { class: 'group-label' }, `Done · ${ticked.length}`), h('ul', { class: 'checks' }, ticked.map(checkRow))) : null,
+    ];
+  };
+
   if (S.listTab !== 'Daily') {
     const list = items.filter((i) => i.list === S.listTab && mine(i));
-    const done = doneOf(list);
-    out.push(h('section', { class: 'card summary' }, ring(done, list.length, { size: 76, stroke: 8, tone: S.listTab === 'Packing' ? 'violet' : 'blue', label: LIST_LABELS[S.listTab] || S.listTab }),
-      h('div', { class: 'grow' }, h('div', { class: 'summary-big' }, `${done} of ${list.length} done`),
-        h('div', { class: 'muted small' }, list.length === done && list.length ? 'All finished. Nice work.' : `${list.length - done} left${S.owner === 'All' ? '' : ' for ' + S.owner}`))));
-    const rows = shown(list);
-    out.push(card(rows.length ? h('ul', { class: 'checks' }, rows.map(checkRow)) : h('p', { class: 'muted small' }, list.length ? 'Everything here is ticked.' : 'Nothing on this list yet.'), adder(S.listTab)));
+    out.push(groups(list, S.listTab === 'Packing' ? 'violet' : 'blue', 'Nothing on this list yet.', adder(S.listTab)));
     return out;
   }
 
@@ -297,11 +309,7 @@ export function viewLists() {
   const strip = dayStrip(days, d.date, (date) => { S.viewDate = date; rerender(); }, realToday());
   onMount(() => strip.select(d.date, false));
   out.push(strip);
-  const rows = shown(list);
-  out.push(card(
-    cardHead(fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' }), count(`${doneOf(list)} of ${list.length}`)),
-    h('div', { class: 'eyebrow tight' }, `Day ${d.day}${d.city ? ' · ' + d.city : ''}`),
-    rows.length ? h('ul', { class: 'checks' }, rows.map(checkRow)) : h('p', { class: 'muted small' }, list.length ? 'Everything for this day is ticked.' : 'Nothing to tick off this day.'),
-    adder(`Day ${d.day}`, d.date)));
+  out.push(h('div', { class: 'eyebrow' }, `Day ${d.day}${d.city ? ' · ' + d.city : ''} · ${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}`));
+  out.push(groups(list, 'green', 'Nothing to tick off this day.', adder(`Day ${d.day}`, d.date)));
   return out;
 }

@@ -1,0 +1,153 @@
+// "Tell Trip Hub": a box you type or dictate into. It shows what it understood and waits for a tap
+// before changing anything. Dictation is the iPhone keyboard's own microphone key, so nothing extra
+// is downloaded and it works wherever the keyboard's dictation works, including with no signal.
+import * as M from './model.js';
+import { h, icon, fmtDate, toast } from './util.js';
+import { S, people, categories, tripDays, planAll, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, toggleCheck, savePlanEntry, removePlanEntry, addItem, removeItem, putExpense, rerender, go } from './store.js';
+import { btn, iconChip, openSheet } from './ui.js';
+import { parseCommand } from './commands.js';
+import { expenseSheet, quickExpense } from './expenses.js';
+import { planSheet, reviewSheet } from './planner.js';
+import { nowAndNext } from './parts.js';
+
+const shortDay = (date) => fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' });
+const LIST_NAMES = { 'Pre-trip': 'To do', Packing: 'Packing' };
+
+function context() {
+  return {
+    today: realToday(), days: tripDays(), people: people(), categories: categories(),
+    plan: planAll().map((p) => ({ id: p.id, date: p.date, time: p.time, title: p.title, done: isPlanDone(p) })),
+    items: allItems().map((i) => ({ id: i.id, list: i.list, item: i.item, done: isDone(i.id) })),
+  };
+}
+
+/** A few commands to tap, made from this trip so they are real examples. */
+function examples() {
+  const today = realToday();
+  const plans = planAll();
+  const open = plans.find((p) => p.date === today && !isPlanDone(p)) || plans.find((p) => !isPlanDone(p));
+  return [open ? `Done ${open.title}` : 'Done Westminster Abbey', 'Spent 12 pounds on lunch', 'Add dinner at 7 tomorrow', 'Pack an umbrella', 'What’s next?'];
+}
+
+export function commandSheet(initial = '') {
+  if (!S.trip) return;
+  const input = h('textarea', { class: 'input cmd-input', rows: '2', placeholder: 'For example: done Westminster Abbey', autocapitalize: 'sentences', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': 'Tell Trip Hub what happened' }, initial);
+  const out = h('div', { class: 'cmd-out', 'aria-live': 'polite' });
+  const done = h('div', { class: 'cmd-log', 'aria-live': 'polite' });
+  let timer = 0;
+  let run = null; // what the Return key does for the current result
+
+  const finish = (message, undo) => {
+    input.value = '';
+    out.replaceChildren();
+    run = null;
+    done.prepend(h('div', { class: 'cmd-done' }, iconChip('check', 'green', 16), h('span', { class: 'grow' }, message),
+      undo ? h('button', { type: 'button', class: 'link', onclick: async (e) => { await undo(); e.target.closest('.cmd-done').remove(); rerender(); toast('Undone'); } }, 'Undo') : null));
+    while (done.children.length > 4) done.lastChild.remove();
+    rerender();
+    input.focus();
+  };
+
+  const result = (name, tone, kicker, title, sub, actions) => h('div', { class: 'cmd-card' },
+    h('div', { class: 'cmd-top' }, iconChip(name, tone, 18), h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, kicker), h('div', { class: 'row-title' }, title), sub ? h('div', { class: 'row-sub' }, sub) : null)),
+    h('div', { class: 'row gap' }, actions));
+
+  function show(r) {
+    run = null;
+    if (r.kind === 'none') {
+      out.replaceChildren(input.value.trim() ? h('p', { class: 'muted small' }, 'Not sure what that means yet. Try starting with "done", "spent", "add" or "pack".') : '');
+      return;
+    }
+    if (r.kind === 'tick') {
+      if (!r.matches.length) { out.replaceChildren(h('p', { class: 'muted small' }, `Nothing in the plan or the checklists sounds like "${r.phrase}".`)); return; }
+      const act = async (m) => {
+        const id = m.type === 'plan' ? M.planCheckId(m.id) : m.id;
+        await toggleCheck(id, r.done);
+        finish(`${r.done ? 'Ticked' : 'Unticked'}: ${m.title}`, () => toggleCheck(id, !r.done));
+      };
+      const where = (m) => (m.type === 'plan' ? `Plan · ${shortDay(m.date)}${m.time ? ' · ' + m.time : ''}` : `Checklist · ${LIST_NAMES[m.list] || m.list}`) + (m.done === r.done ? (r.done ? ' · already ticked' : ' · not ticked') : '');
+      const [first, ...rest] = r.matches;
+      run = () => act(first);
+      out.replaceChildren(
+        result(r.done ? 'check' : 'refresh', r.done ? 'green' : 'slate', r.done ? 'Mark as done' : 'Mark as not done', first.title, where(first), [btn(r.done ? 'Mark done' : 'Untick', () => act(first), 'primary grow', 'check')]),
+        rest.length ? h('div', { class: 'cmd-alt' }, h('span', { class: 'field-label' }, 'Or did you mean'),
+          h('ul', { class: 'rows plain' }, rest.map((m) => h('li', null, h('button', { type: 'button', class: 'rowitem', onclick: () => act(m) },
+            h('div', { class: 'grow' }, h('div', { class: 'row-title' }, m.title), h('div', { class: 'row-sub' }, where(m))), h('span', { class: 'chev' }, icon('right', 18))))))) : null);
+      return;
+    }
+    if (r.kind === 'expense') {
+      const p = people();
+      const payer = p.includes(r.paidBy) ? r.paidBy : (S.settings.me || p[0]);
+      const money = r.currency === 'INR' ? `₹${r.amount.toLocaleString('en-IN')} (about ${M.money(Math.round((r.amount / fxRate()) * 100))})` : `${M.money(Math.round(r.amount * 100))} (about ${M.rupees(Math.round(r.amount * 100), fxRate())})`;
+      const seed = { amount: r.amount, currency: r.currency, desc: r.desc, category: r.category || undefined, paidBy: payer, date: r.date, method: r.method };
+      const save = async () => {
+        const rec = await quickExpense(seed);
+        finish(`Expense saved: ${r.desc || rec.category}, ${r.currency === 'INR' ? '₹' : '£'}${r.amount}`, () => putExpense({ ...rec, deleted: true, at: Date.now() }));
+      };
+      run = save;
+      out.replaceChildren(result('money', 'green', 'Add an expense', `${r.desc || r.category || 'Expense'} · ${money}`,
+        `${r.category || 'Other'} · paid by ${payer}${r.method === 'cash' ? ' in cash' : ''} · split 50/50 · ${shortDay(r.date)}`,
+        [btn('Edit first', () => { s.close(); expenseSheet({ ...seed, method: undefined }); }, 'soft grow'), btn('Save expense', save, 'primary grow', 'check')]));
+      return;
+    }
+    if (r.kind === 'plan') {
+      const save = async () => {
+        const rec = await savePlanEntry({ title: r.title, date: r.date, time: r.time, type: 'Other' });
+        S.viewDate = r.date;
+        finish(`Added to the plan: ${r.title}`, () => removePlanEntry(rec));
+      };
+      run = save;
+      out.replaceChildren(result('plan', 'blue', 'Add to the plan', r.title, `${shortDay(r.date)}${r.time ? ' at ' + r.time : ' · no set time'}`,
+        [btn('Edit first', () => { s.close(); planSheet({ title: r.title, date: r.date, time: r.time }); }, 'soft grow'), btn('Add to plan', save, 'primary grow', 'check')]));
+      return;
+    }
+    if (r.kind === 'item') {
+      const day = dayInfo(tripDays().some((d) => d.date === realToday()) ? realToday() : viewDate());
+      const list = r.list === 'day' ? (day ? `Day ${day.day}` : 'Pre-trip') : r.list;
+      const label = r.list === 'day' && day ? `${shortDay(day.date)} checklist` : (LIST_NAMES[list] || list);
+      const save = async () => {
+        await addItem(list, r.list === 'day' && day ? day.date : '', r.text, 'Both');
+        const added = S.items[S.items.length - 1];
+        finish(`Added to ${label}: ${r.text}`, () => removeItem(added));
+      };
+      run = save;
+      out.replaceChildren(result('lists', 'violet', 'Add a checklist item', r.text, label, [btn('Add item', save, 'primary grow', 'check')]));
+      return;
+    }
+    if (r.kind === 'go') {
+      const open = () => { s.close(); go(r.tab); };
+      run = open;
+      out.replaceChildren(result('right', 'slate', 'Go to', r.tab === 'docs' ? 'Bookings & files' : r.tab[0].toUpperCase() + r.tab.slice(1), '', [btn('Open', open, 'primary grow')]));
+      return;
+    }
+    if (r.kind === 'review') {
+      const open = () => { s.close(); reviewSheet(); };
+      run = open;
+      out.replaceChildren(result('lists', 'green', 'Review', 'Did we do it all?', 'What you ticked and what you missed.', [btn('Open the review', open, 'primary grow')]));
+      return;
+    }
+    if (r.kind === 'next') {
+      const today = realToday();
+      const { items, cur, next } = nowAndNext(today);
+      const upcoming = next >= 0 ? items[next] : planAll().find((p) => p.date > today);
+      const now = cur >= 0 ? items[cur] : null;
+      out.replaceChildren(result('clock', 'blue', upcoming ? 'Next' : 'Plan', upcoming ? upcoming.title : 'Nothing else is planned',
+        upcoming ? `${upcoming.date === today ? 'Today' : shortDay(upcoming.date)}${upcoming.time ? ' at ' + upcoming.time : ''}${now ? ` · now: ${now.title}` : ''}` : '',
+        [btn('Open the plan', () => { s.close(); S.viewDate = upcoming?.date || today; go('plan'); }, 'soft grow')]));
+    }
+  }
+
+  const read = () => show(parseCommand(input.value, context()));
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 220); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); clearTimeout(timer); read(); run?.(); } });
+
+  const chips = h('div', { class: 'chips scroll' }, examples().map((t) => h('button', { type: 'button', class: 'chip', onclick: () => { input.value = t; read(); input.focus(); } }, t)));
+  const s = openSheet('Tell Trip Hub', [
+    input,
+    h('div', { class: 'cmd-hint' }, icon('mic', 15), h('span', null, 'Tap the microphone on your keyboard and say it, or type. Nothing changes until you confirm.')),
+    out, done,
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Things you can say'), chips),
+  ], { subtitle: 'Tick things off, log spending or add plans in a few words.', onClose: () => { clearTimeout(timer); rerender(); } });
+  if (initial) read();
+  setTimeout(() => input.focus(), 280);
+}

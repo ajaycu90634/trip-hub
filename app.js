@@ -8,6 +8,7 @@ import { viewDocs, viewMoney, viewSettings } from './views2.js';
 import { expenseSheet, scanReceipt } from './expenses.js';
 import { addDocuments, bookingSheet } from './documents.js';
 import { planSheet, listItemSheet } from './planner.js';
+import { commandSheet } from './commandui.js';
 import { importFiles } from './data.js';
 import { registerSW } from './swclient.js';
 import { startSync, onSyncStatus, connectWithCode, runSync, setupCode } from './sync.js';
@@ -19,8 +20,8 @@ const $ = (sel) => document.querySelector(sel);
 
 function buildChrome() {
   $('#tabs').replaceChildren(...TABS.map(([id, label]) =>
-    h('button', { type: 'button', 'data-tab': id, onclick: () => go(id, { restore: true }) }, icon(id, 23), h('span', null, label))));
-  $('#fab').replaceChildren(icon('plus', 26));
+    h('button', { type: 'button', 'data-tab': id, onclick: () => go(id, { restore: true }) }, icon(id, 21), h('span', null, label))));
+  $('#fab').replaceChildren(icon('plus', 24));
   $('#fab').addEventListener('click', quickAdd);
   $('#me-btn').addEventListener('click', () => go(S.tab === 'settings' ? S.prevTab : 'settings'));
   $('#view').addEventListener('scroll', onScroll, { passive: true });
@@ -52,6 +53,10 @@ function paintChrome() {
   for (const b of document.querySelectorAll('#tabs button')) {
     if (b.dataset.tab === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  // The highlight behind the tabs slides to the current one, and fades out in Settings.
+  const at = TABS.findIndex(([id]) => id === S.tab);
+  if (at >= 0) $('#tabs').style.setProperty('--i', String(at));
+  $('#tabs').style.setProperty('--on', at >= 0 ? '1' : '0');
   $('#bar-title').textContent = S.tab === 'today' ? (S.trip?.meta.title || 'Trip Hub') : TITLES[S.tab];
   const me = S.settings.me;
   const inSettings = S.tab === 'settings';
@@ -90,8 +95,10 @@ function render({ nav = false, top = false } = {}) {
 /** The + button: the things people add most. */
 function quickAdd() {
   const tile = (label, sub, name, tone, run) => h('button', { type: 'button', class: 'tilebtn', onclick: () => { s.close(); run(); } },
-    iconChip(name, tone, 24), h('span', { class: 'row-title' }, label), h('span', { class: 'row-sub' }, sub));
+    iconChip(name, tone, 19), h('span', { class: 'row-title' }, label), h('span', { class: 'row-sub' }, sub));
   const s = openSheet('Add', [h('div', { class: 'tilegrid' },
+    h('button', { type: 'button', class: 'tilebtn wide', onclick: () => { s.close(); commandSheet(); } },
+      iconChip('mic', 'blue', 20), h('span', { class: 'grow' }, h('span', { class: 'row-title' }, 'Tell Trip Hub'), h('span', { class: 'row-sub' }, 'Say or type it: "done Westminster Abbey", "spent 12 pounds on lunch"')), icon('right', 18)),
     tile('Scan receipt', 'A photo fills in the amount', 'camera', 'blue', () => scanReceipt()),
     tile('Add expense', 'Type it in yourself', 'plus', 'green', () => expenseSheet({})),
     tile('Add to plan', 'Something to do or see', 'plan', 'teal', () => planSheet({})),
@@ -133,6 +140,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 
 // A small handle for testing from the browser console.
 globalThis.TripHub = { importFiles, addDocuments, scanFile: (file, seed = {}) => expenseSheet(seed, { receiptFile: file }), go, version: APP_VERSION,
+  command: commandSheet,
   sync: { join: connectWithCode, now: () => runSync({ manual: true }), code: setupCode, status: () => ({ ...S.sync }) } };
 
 boot();

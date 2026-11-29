@@ -21,7 +21,7 @@ export function expenseRow(e) {
     iconChip(name, tone),
     h('div', { class: 'grow' },
       h('div', { class: 'row-title' }, isSettle ? `${e.paidBy} paid ${other} back` : (e.desc || e.category), hasReceipt(e) ? h('span', { class: 'clipmark', 'aria-label': 'Receipt attached' }, icon('clip', 13)) : null),
-      h('div', { class: 'row-sub' }, isSettle ? 'Settling up' : [paid, split].filter(Boolean).join(' · '))),
+      h('div', { class: 'row-sub' }, isSettle ? 'Settling up' : [e.desc ? e.category : null, paid, split].filter(Boolean).join(' · '))),
     h('div', { class: 'row-amt' }, h('span', { class: 'amount' }, amounts.main), h('span', { class: 'amount-sub' }, amounts.other))));
 }
 
@@ -29,6 +29,28 @@ export function expenseRow(e) {
 export async function scanReceipt(seed = {}) {
   const files = await pickFiles({ multiple: false, accept: 'image/*' });
   if (files.length) expenseSheet(seed, { receiptFile: files[0] });
+}
+
+/**
+ * Saves an expense straight away, filling anything not given the way the form would:
+ * this phone's person as payer, their card, a 50/50 split. Returns the saved record.
+ */
+export async function quickExpense(seed) {
+  const p = people();
+  const paidBy = p.includes(seed.paidBy) ? seed.paidBy : (S.settings.me || p[0]);
+  const all = methods();
+  const cash = all.find((m) => /cash/i.test(m));
+  const card = all.find((m) => m.toLowerCase().startsWith(paidBy.toLowerCase())) || all.find((m) => !/cash/i.test(m)) || all[0];
+  const cats = categories();
+  const date = seed.date || realToday();
+  const rec = {
+    id: M.uid(), date, city: dayInfo(date)?.city || '', category: cats.includes(seed.category) ? seed.category : (cats.includes('Other') ? 'Other' : cats[0]),
+    desc: String(seed.desc || '').trim(), amount: Number(seed.amount), currency: seed.currency === 'INR' ? 'INR' : 'GBP',
+    fx: seed.currency === 'INR' ? fxRate() : undefined, paidBy, method: seed.method === 'cash' && cash ? cash : card, split: 'equal', aPct: undefined,
+    note: '', receipt: undefined, created: Date.now(), at: Date.now(), by: S.settings.me || '',
+  };
+  await putExpense(rec);
+  return rec;
 }
 
 export function expenseSheet(seed = {}, { receiptFile = null } = {}) {
