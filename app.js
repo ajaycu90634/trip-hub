@@ -9,6 +9,7 @@ import { expenseSheet, scanReceipt } from './expenses.js';
 import { addDocuments, bookingSheet } from './documents.js';
 import { importFiles } from './data.js';
 import { registerSW } from './swclient.js';
+import { startSync, onSyncStatus, connectWithCode, runSync, setupCode } from './sync.js';
 
 const TABS = [['today', 'Today'], ['plan', 'Plan'], ['lists', 'Lists'], ['docs', 'Docs'], ['money', 'Money']];
 const VIEWS = { today: viewToday, plan: viewPlan, lists: viewLists, docs: viewDocs, money: viewMoney, settings: viewSettings };
@@ -56,6 +57,9 @@ function paintChrome() {
   meBtn.replaceChildren(inSettings ? icon('close', 20) : me && people().includes(me) ? avatar(me, personIndex(me)) : icon('settings', 20));
   meBtn.setAttribute('aria-label', inSettings ? 'Close settings' : 'Settings');
   meBtn.classList.toggle('plain', inSettings || !me);
+  // A small dot on the button shows sync at a glance: green up to date, amber waiting, red needs attention.
+  const sy = S.sync;
+  meBtn.dataset.sync = !sy.on || inSettings ? '' : sy.state === 'error' ? 'error' : sy.pending || sy.state === 'offline' || sy.state === 'waiting' ? 'waiting' : 'ok';
   $('#fab').hidden = !S.trip || inSettings;
   $('#dock').classList.toggle('solo', !S.trip || inSettings);
 }
@@ -106,6 +110,13 @@ async function boot() {
   render();
   registerSW();
   refreshStorage();
+  onSyncStatus(() => {
+    paintChrome();
+    const a = document.activeElement;
+    const typing = a && a.closest?.('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    if (S.tab === 'settings' && !typing) render();
+  });
+  startSync();
 }
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
@@ -113,6 +124,7 @@ window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.trip && !$('#sheet-root').children.length && $('#overlay').hidden) render(); });
 
 // A small handle for testing from the browser console.
-globalThis.TripHub = { importFiles, addDocuments, scanFile: (file, seed = {}) => expenseSheet(seed, { receiptFile: file }), go, version: APP_VERSION };
+globalThis.TripHub = { importFiles, addDocuments, scanFile: (file, seed = {}) => expenseSheet(seed, { receiptFile: file }), go, version: APP_VERSION,
+  sync: { join: connectWithCode, now: () => runSync({ manual: true }), code: setupCode, status: () => ({ ...S.sync }) } };
 
 boot();

@@ -1,14 +1,15 @@
 // The Bookings and files, Money and Settings screens.
 import * as M from './model.js';
 import { h, icon, fmtDate, fmtBytes, toast, isStandalone } from './util.js';
-import { S, APP_VERSION, DOC_CATEGORIES, people, fxRate, bookings, liveDocs, liveExpenses, saveSettings, askToKeep, rerender, go } from './store.js';
-import { card, cardHead, count, btn, field, group, pageHead, segmented, chipRow, bar, avatar, iconChip, empty } from './ui.js';
+import { S, APP_VERSION, DOC_CATEGORIES, people, fxRate, bookings, liveDocs, liveExpenses, saveSettings, setRate, askToKeep, rerender, go } from './store.js';
+import { card, cardHead, count, btn, field, group, pageHead, segmented, chipRow, bar, avatar, iconChip, empty, actionRow as action } from './ui.js';
 import { categoryIcon } from './parts.js';
 import { expenseRow, expenseSheet, settleSheet, scanReceipt } from './expenses.js';
 import { bookingRow, docRow, bookingSheet, addDocuments } from './documents.js';
 import { importFromPicker, exportBackup, exportCSV, eraseAll } from './data.js';
 import { applyUpdate, checkForUpdate } from './swclient.js';
 import { welcome } from './views.js';
+import { syncCard } from './syncui.js';
 
 /* ---------- Bookings and files ---------- */
 
@@ -122,11 +123,6 @@ export function viewMoney() {
 
 /* ---------- Settings ---------- */
 
-function action(iconName, tone, title, sub, run, danger = false) {
-  return h('li', null, h('button', { type: 'button', class: 'rowitem' + (danger ? ' danger' : ''), onclick: run },
-    iconChip(iconName, tone, 18), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, title), sub ? h('div', { class: 'row-sub' }, sub) : null), h('span', { class: 'chev' }, icon('right', 18))));
-}
-
 export function viewSettings() {
   const p = people();
   const t = S.trip;
@@ -136,17 +132,14 @@ export function viewSettings() {
 
   out.push(card(cardHead('This phone'),
     group('Who is using it?', segmented(p.map((n, i) => [n, [avatar(n, i, 'xs'), n]]), S.settings.me, async (v) => { S.settings.me = v; await saveSettings(); })),
-    field('Rupees per pound', h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '1', step: '0.01', value: fxRate(), onchange: async (e) => { S.settings.fx = Number(e.target.value) || 0; await saveSettings(); toast('Rate saved'); } }),
-      'Used for every rupee figure. Set it to what your card charges, including its foreign-currency fee.')));
+    field('Rupees per pound', h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '1', step: '0.01', value: fxRate(), onchange: async (e) => { await setRate(e.target.value); toast('Rate saved'); } }),
+      'Used for every rupee figure, on both phones when sync is on. Set it to what your card charges, including its foreign-currency fee.')));
 
   out.push(card(cardHead('Trip plan'),
     t ? h('p', { class: 'muted small' }, `${t.meta.title}: ${fmtDate(t.meta.start, { day: 'numeric', month: 'short' })} to ${fmtDate(t.meta.end, { day: 'numeric', month: 'short', year: 'numeric' })}. ${t.itinerary.length} plan items and ${t.checklists.length} checklist items.`) : h('p', { class: 'muted small' }, 'No trip loaded yet.'),
     h('ul', { class: 'rows' }, action('download', 'blue', t ? 'Update the plan from a file' : 'Load trip file', 'The trip file, or tables saved from Numbers as CSV. Your ticks, expenses and files are kept.', importFromPicker))));
 
-  out.push(card(cardHead('Two phones'),
-    h('ul', { class: 'rows' },
-      action('upload', 'green', 'Send my changes', 'Expenses, ticks and booking details, as a small file for AirDrop or WhatsApp.', () => exportBackup(false)),
-      action('download', 'green', 'Add changes from the other phone', 'The newest change wins, item by item.', importFromPicker))));
+  out.push(syncCard());
 
   out.push(card(cardHead('Backup'),
     h('ul', { class: 'rows' },
@@ -175,7 +168,7 @@ export function viewSettings() {
       S.settings.preview ? btn('Stop', async () => { S.settings.preview = ''; S.viewDate = null; await saveSettings(); rerender(); }, 'soft') : null)));
 
   out.push(card(cardHead('About'),
-    h('p', { class: 'muted small' }, `Trip Hub ${APP_VERSION}. Everything is stored on this phone. Nothing is sent anywhere, and receipt photos are read on the phone itself.`),
+    h('p', { class: 'muted small' }, `Trip Hub ${APP_VERSION}. Everything is stored on this phone, and receipt photos are read on the phone itself. Nothing is sent anywhere unless you turn on sync, which sends only a locked copy of your trip data to your own private storage.`),
     h('ul', { class: 'rows' },
       action('refresh', 'slate', 'Check for a new version', '', checkForUpdate),
       action('trash', 'red', 'Erase everything on this phone', 'The plan, ticks, expenses and every file.', eraseAll, true))));

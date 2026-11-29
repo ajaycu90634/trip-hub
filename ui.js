@@ -113,6 +113,12 @@ export function bar(frac, tone = '') {
   return h('div', { class: 'meter ' + tone }, h('span', { style: { width: Math.round(Math.min(1, Math.max(0, frac)) * 100) + '%' } }));
 }
 
+/** A tappable row with an icon, a title, a line of explanation and a chevron. */
+export function actionRow(iconName, tone, title, sub, run, danger = false) {
+  return h('li', null, h('button', { type: 'button', class: 'rowitem' + (danger ? ' danger' : ''), onclick: run },
+    iconChip(iconName, tone, 18), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, title), sub ? h('div', { class: 'row-sub' }, sub) : null), h('span', { class: 'chev' }, icon('right', 18))));
+}
+
 export const empty = (iconName, title, text, action) => h('div', { class: 'empty' },
   h('span', { class: 'empty-icon' }, icon(iconName, 30)), h('h2', null, title), text ? h('p', null, text) : null, action || null);
 

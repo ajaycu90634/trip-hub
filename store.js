@@ -4,10 +4,11 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { todayISO } from './util.js';
 
-export const APP_VERSION = '2.0';
+export const APP_VERSION = '2.1';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
-const blankSettings = () => ({ me: '', fx: 0, preview: '', tripAt: 0, hideInstall: false });
+const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false });
+const blankSync = () => ({ on: false, state: 'off', kind: '', message: '', repo: '', lastOk: 0, pending: false });
 
 export const S = {
   trip: null,
@@ -16,6 +17,7 @@ export const S = {
   tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
   listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
   persisted: null, usage: null, updateReady: null, updating: false,
+  sync: blankSync(),   // what the Settings screen shows about sync; the access token is never kept here
 };
 
 /* ---------- drawing and moving between screens (set up by app.js) ---------- */
@@ -32,6 +34,15 @@ export const go = (tab, opts) => navigator_(tab, opts);
 /** Runs once the screen being drawn is in the page (for scroll positions and measuring). */
 export const onMount = (fn) => { mounts.push(fn); };
 export const runMounts = () => { for (const fn of mounts.splice(0)) fn(); };
+
+/* ---------- telling sync that something changed on this phone ---------- */
+
+const changeListeners = new Set();
+const wipeListeners = new Set();
+export const onLocalChange = (fn) => { changeListeners.add(fn); };
+export const onWipe = (fn) => { wipeListeners.add(fn); };
+/** Call after any change the other phone should receive. */
+export const touch = () => { for (const fn of changeListeners) fn(); };
 
 /* ---------- reading ---------- */
 
@@ -111,29 +122,34 @@ export async function toggleCheck(id, done) {
   const rec = { id, done, at: Date.now() };
   S.checks.set(id, rec);
   await DB.put('checks', rec);
+  touch();
 }
 
 export async function addItem(list, date, text, owner) {
   const rec = { id: M.uid(), list, date, item: text, owner, at: Date.now() };
   S.items.push(rec);
   await DB.put('items', rec);
+  touch();
 }
 
 export async function removeItem(it) {
   const rec = { ...S.items.find((i) => i.id === it.id), deleted: true, at: Date.now() };
   S.items = S.items.map((i) => (i.id === it.id ? rec : i));
   await DB.put('items', rec);
+  touch();
 }
 
 export async function putExpense(rec) {
   const i = S.expenses.findIndex((e) => e.id === rec.id);
   if (i >= 0) S.expenses[i] = rec; else S.expenses.push(rec);
   await DB.put('expenses', rec);
+  touch();
 }
 
 export async function putBookingEdit(rec) {
   S.edits.set(rec.id, rec);
   await DB.put('bookings', rec);
+  touch();
 }
 
 export async function saveDoc(meta, buf) {
@@ -161,6 +177,15 @@ export async function setTrip(trip) {
     if (c.done && !S.checks.has(id)) { const rec = { id, done: true, at: 1 }; S.checks.set(id, rec); fresh.push(rec); }
   }
   if (fresh.length) await DB.putMany('checks', fresh);
+  touch();
+}
+
+/** The rupee rate is shared: changing it on one phone changes the totals on both. */
+export async function setRate(value) {
+  S.settings.fx = Number(value) || 0;
+  S.settings.fxAt = Date.now();
+  await saveSettings();
+  touch();
 }
 
 export async function refreshStorage() {
@@ -183,5 +208,6 @@ export async function askToKeep() {
 
 export async function wipeAll() {
   await DB.wipe();
-  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [], viewDate: null });
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), docs: [], viewDate: null, sync: blankSync() });
+  for (const fn of wipeListeners) fn();
 }

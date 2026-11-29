@@ -9,11 +9,18 @@ tickets and shared expenses on the phone, so it works with no signal.
 - **Money**: who paid, who owes whom, and totals in two currencies. A photo of a receipt
   fills in the amount, the shop and the date.
 
+- **Phone sync** (optional): the two phones keep each other up to date through a private
+  GitHub repository that you own.
+
 ## Privacy
 
 This repository holds only the app. It contains no trip, no names and no documents.
 Each phone loads its own trip file, and everything stays in that phone's storage.
-Nothing is sent to a server. Receipt photos are read on the phone itself.
+Receipt photos are read on the phone itself.
+
+Nothing is sent anywhere unless you turn on phone sync. Sync stores one file in a private
+repository of your own. The file is encrypted on the phone before it is sent (AES-256-GCM),
+so GitHub holds only locked text. Tickets, receipt photos and other files are never sent.
 
 ## Using it on an iPhone
 

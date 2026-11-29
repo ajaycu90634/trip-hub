@@ -7,6 +7,7 @@ import { checkRow, timeline, stayCard, nowAndNext } from './parts.js';
 import { expenseRow, expenseSheet, scanReceipt } from './expenses.js';
 import { bookingRow, addDocuments } from './documents.js';
 import { importFromPicker } from './data.js';
+import { setupSheet } from './syncui.js';
 
 const dayMonth = { weekday: 'short', day: 'numeric', month: 'short' };
 const shortRange = (a, b) => `${fmtDate(a, dayMonth)} to ${fmtDate(b, dayMonth)} ${b.slice(0, 4)}`;
@@ -27,7 +28,9 @@ export function welcome() {
         isIOS() && !isStandalone() ? step(1, 'Add to your Home Screen', 'In Safari tap Share, then Add to Home Screen. Open Trip Hub from its icon before going on.') : null,
         step(isIOS() && !isStandalone() ? 2 : 1, 'Load your trip', 'Choose the trip file from your iCloud Drive trip folder.'),
         step(isIOS() && !isStandalone() ? 3 : 2, 'Add your tickets', 'Save booking PDFs and photos so they open offline.')),
-      btn('Load trip file', importFromPicker, 'primary wide', 'download')),
+      btn('Load trip file', importFromPicker, 'primary wide', 'download'),
+      btn('Join with a setup code', () => setupSheet({ tab: 'code' }), 'soft wide', 'people'),
+      h('p', { class: 'muted small center' }, 'Already set up on the other phone? Its setup code brings the whole trip across.')),
   ];
 }
 

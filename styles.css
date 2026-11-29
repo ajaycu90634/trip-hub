@@ -73,6 +73,9 @@ button { cursor: pointer; }
   background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow); transition: transform .15s var(--ease);
 }
 #me-btn .avatar { width: 42px; height: 42px; font-size: 1.05rem; }
+#me-btn[data-sync]:not([data-sync=""])::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--bg); background: var(--good); }
+#me-btn[data-sync="waiting"]::after { background: #e0a020; }
+#me-btn[data-sync="error"]::after { background: var(--bad); }
 #dock {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 10px; pointer-events: none;
   padding: 18px 14px max(12px, calc(env(safe-area-inset-bottom) - 6px)); view-transition-name: dock;
@@ -137,6 +140,7 @@ button { cursor: pointer; }
 .pill.good { background: var(--good-soft); color: var(--good); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.info { background: var(--t-blue-soft); color: var(--t-blue); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
 
 /* ---------- cards ---------- */
 .card { background: var(--surface); border-radius: var(--r); padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
@@ -150,6 +154,13 @@ button { cursor: pointer; }
 .notice { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 18px; padding: 12px 14px; font-size: .9rem; box-shadow: var(--shadow); }
 .notice .ichip { width: 34px; height: 34px; border-radius: 11px; }
 .notice.with-x { align-items: flex-start; }
+.notice.flat { background: var(--surface-2); box-shadow: none; }
+.sync-status { display: flex; align-items: flex-start; gap: 10px; background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.sync-dot { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 4px var(--tone-soft); }
+.eyebrow.sub { margin-top: 6px; }
+.form-error { color: var(--bad); background: var(--bad-soft); border-radius: 12px; padding: 10px 12px; font-size: .9rem; font-weight: 550; }
+.pane { display: grid; gap: 14px; }
+.link.inline { padding: 0; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- hero ---------- */
 .hero { position: relative; overflow: hidden; border-radius: 28px; padding: 22px 22px 20px; color: #fff; background: var(--hero); display: grid; gap: 6px; box-shadow: 0 14px 34px rgba(73, 70, 230, .28); }

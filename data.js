@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { h, toast, todayISO, pickFiles, shareFile, b64encode, b64decode } from './util.js';
-import { S, people, liveDocs, setTrip, saveSettings, askToKeep, refreshStorage, rerender, go, wipeAll } from './store.js';
+import { S, people, liveDocs, setTrip, saveSettings, askToKeep, refreshStorage, rerender, go, wipeAll, touch } from './store.js';
 import { openSheet, askConfirm } from './ui.js';
 
 export async function importFromPicker() {
@@ -31,7 +31,7 @@ export async function importFiles(files) {
         await setTrip(data);
         notes.push([true, file.name, 'Plan loaded']);
       } else if (data.format === 'triphub-backup') {
-        notes.push([true, file.name, await mergeBackup(data)]);
+        notes.push([true, file.name, (await mergeBackup(data)).summary]);
       } else throw new Error('it is not a Trip Hub file');
     } catch (err) {
       notes.push([false, file.name, `Could not be read: ${err?.message || err}`]);
@@ -40,12 +40,26 @@ export async function importFiles(files) {
   await askToKeep();
   refreshStorage();
   rerender();
+  touch(); // anything that came in by file should reach the other phone too
   if (notes.length === 1 && notes[0][0]) toast(notes[0][2]);
   else if (notes.length) openSheet('Import finished', [h('ul', { class: 'notes' }, notes.map(([ok, name, text]) => h('li', { class: ok ? '' : 'bad' }, h('strong', null, name), h('span', null, text))))]);
 }
 
-async function mergeBackup(b) {
+/**
+ * Merges another copy of the data into this phone: a changes file, a backup, or what sync fetched.
+ * The newest change wins, record by record. Returns a sentence for the user and how much changed.
+ */
+export async function mergeBackup(b) {
   const parts = [];
+  let count = 0;
+  const fx = b.shared?.fx;
+  if (fx && Number(fx.value) > 0 && (Number(fx.at) || 0) > (Number(S.settings.fxAt) || 0)) {
+    S.settings.fx = Number(fx.value);
+    S.settings.fxAt = Number(fx.at);
+    await saveSettings();
+    parts.push('rupee rate');
+    count++;
+  }
   if (b.trip && (!S.trip || (Number(b.tripAt) || 0) > (Number(S.settings.tripAt) || 0))) {
     M.validateTrip(b.trip);
     const at = Number(b.tripAt) || Date.now();
@@ -53,10 +67,11 @@ async function mergeBackup(b) {
     S.settings.tripAt = at;
     await saveSettings();
     parts.push('plan updated');
+    count++;
   }
   const mergeInto = async (store, local, incoming, label, apply) => {
     const { records, changed } = M.mergeRecords(local, incoming);
-    if (changed.length) { await DB.putMany(store, changed); apply(records); parts.push(`${changed.length} ${changed.length === 1 ? label[0] : label[1]}`); }
+    if (changed.length) { await DB.putMany(store, changed); apply(records); count += changed.length; parts.push(`${changed.length} ${changed.length === 1 ? label[0] : label[1]}`); }
   };
   await mergeInto('expenses', S.expenses, b.expenses, ['expense', 'expenses'], (r) => { S.expenses = r; });
   await mergeInto('checks', [...S.checks.values()], b.checks, ['tick', 'ticks'], (r) => { S.checks = new Map(r.map((c) => [c.id, c])); });
@@ -79,15 +94,21 @@ async function mergeBackup(b) {
     docCount++;
   }
   if (docCount) parts.push(`${docCount} ${docCount === 1 ? 'document' : 'documents'}`);
-  return parts.length ? 'Added ' + parts.join(', ') : 'Nothing new';
+  return { summary: parts.length ? 'Added ' + parts.join(', ') : 'Nothing new', count: count + docCount };
+}
+
+/** Everything the other phone needs, without files: the plan, expenses, ticks, items, booking details. */
+export function buildSnapshot() {
+  return {
+    format: 'triphub-backup', version: 1, exportedAt: Date.now(), from: S.settings.me || '',
+    trip: S.trip, tripAt: S.settings.tripAt || 0,
+    shared: S.settings.fx ? { fx: { value: S.settings.fx, at: S.settings.fxAt || 1 } } : {},
+    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()],
+  };
 }
 
 export async function exportBackup(withDocs) {
-  const out = {
-    format: 'triphub-backup', version: 1, exportedAt: Date.now(), from: S.settings.me || '',
-    trip: S.trip, tripAt: S.settings.tripAt || 0,
-    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()],
-  };
+  const out = buildSnapshot();
   if (withDocs) {
     out.docs = S.docs;
     out.files = {};
