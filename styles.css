@@ -625,3 +625,82 @@ textarea.day-text { min-height: 200px; max-height: 46dvh; line-height: 1.5; resi
 .cmd-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
 .cmd-points li { display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; align-items: baseline; }
 .cmd-points .dp-time { padding-top: 0; }
+
+/* ---------- suitcases and bags ---------- */
+/* Each bag keeps its own colour: --bag, set on its card. */
+:root { --bag-brown: #8a5a3b; --bag-black: #2c2f36; --bag-grey: #7d8490; --bag-blue: #33619f; --bag-green: #2f7858; --bag-red: #ad3838; --bag-pink: #c25a81; --bag-beige: #b3976a; }
+@media (prefers-color-scheme: dark) { :root { --bag-brown: #c18d68; --bag-black: #6b7280; --bag-grey: #a0a7b3; --bag-blue: #7ea8e2; --bag-green: #6cc09a; --bag-red: #e67f78; --bag-pink: #ee98b6; --bag-beige: #d6bf94; } }
+.block-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-right: 2px; }
+.bagart { display: block; flex: none; overflow: visible; }
+.art-body { fill: var(--bag); }
+.art-rib { fill: none; stroke: color-mix(in srgb, var(--bag) 66%, #000); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.art-line { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.art-foot { fill: var(--ink-3); }
+.card.bag { padding: 14px 16px; }
+.bag-head { display: flex; align-items: center; gap: 4px; margin-right: -6px; }
+.bag-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 2px 0; background: none; border: 0; text-align: left; color: inherit; border-radius: 12px; transition: opacity .15s; }
+.bag-toggle:active { opacity: .6; }
+.bag-toggle .grow { display: grid; gap: 1px; }
+.bag-name { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 1.02rem; letter-spacing: -.012em; line-height: 1.25; }
+.bag-count { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 550; color: var(--ink-2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.bag-count svg { color: var(--good); stroke-width: 2.6; }
+.bag .chev { transition: transform .3s var(--ease); }
+.bag.open .chev { transform: rotate(180deg); }
+.bag > .meter span { background: var(--bag); }
+.bag-body { display: grid; gap: 16px; padding-top: 2px; }
+.bag-body.opening { animation: up .32s var(--ease) both; }
+.bag-place { display: grid; gap: 2px; }
+/* The bag lying open: a rim in its colour, a handle on top, a dashed fold between the places. */
+.case { position: relative; display: grid; grid-template-columns: repeat(var(--zones), minmax(0, 1fr)); margin-top: 12px; border: 2.5px solid var(--bag); border-radius: 18px; background: color-mix(in srgb, var(--bag) 7%, transparent); }
+.case::before { content: ""; position: absolute; left: 50%; top: -11px; width: 48px; height: 8.5px; margin-left: -24px; border: 2.5px solid var(--bag); border-bottom: 0; border-radius: 9px 9px 0 0; }
+.case.backpack { border-radius: 34px 34px 18px 18px; }
+.case.handbag { border-radius: 14px 14px 22px 22px; }
+.case.handbag::before { width: 96px; margin-left: -48px; height: 13px; top: -15.5px; border-radius: 14px 14px 0 0; }
+.zone { position: relative; min-width: 0; min-height: 96px; padding: 13px 6px 12px; border: 0; background: none; color: var(--ink); display: grid; justify-items: center; align-content: start; gap: 1px; transition: background .2s; }
+.zone:not(.wide) + .zone:not(.wide) { border-left: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); }
+.zone.wide { grid-column: 1 / -1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px; border-top: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); }
+.zone:first-child { border-radius: 15px 0 0 15px; } .zone:nth-child(3), .zone:last-child { border-radius: 0 15px 15px 0; }
+.backpack .zone:first-child { border-top-left-radius: 31px; } .backpack .zone:last-child { border-top-right-radius: 31px; }
+.zone[aria-pressed="true"] { background: color-mix(in srgb, var(--bag) 20%, transparent); }
+.zone:active { background: color-mix(in srgb, var(--bag) 14%, transparent); }
+.zone-name { font-size: .74rem; font-weight: 550; color: var(--ink-2); white-space: nowrap; }
+.zone[aria-pressed="true"] .zone-name { color: var(--ink); }
+.zone-n { font: 600 1.4rem/1.2 var(--round); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.zone-n.none { font: 500 .8rem/1.9 var(--font); letter-spacing: 0; color: var(--ink-3); }
+.zone.wide .zone-n { font-size: 1.05rem; }
+.zone-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 67px; margin-top: 5px; }
+.zone.wide .zone-dots { margin-top: 0; max-width: none; }
+.zone-dots i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.25px var(--bag); }
+.zone-dots i.on { background: var(--bag); }
+/* In a bag a tick means "it is in there", so the words stay easy to read. */
+.checks.inbag .check.done .check-text { color: var(--ink); text-decoration: none; }
+.check-qty { display: inline-block; margin-left: 7px; font-size: .78rem; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.check-note { display: block; font-size: .8rem; font-weight: 400; color: var(--ink-2); line-height: 1.35; margin-top: 1px; }
+.check.done .check-note { text-decoration: none; }
+.check.found { animation: found 1.8s ease-out; border-radius: 10px; }
+@keyframes found { 0%, 55% { background-color: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); } }
+.card.bag-start { gap: 14px; }
+/* the form for a bag */
+.bag-pic { display: grid; justify-items: center; gap: 10px; padding: 16px 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--bag) 9%, transparent); transition: background .25s; }
+.bag-pic .art-body, .bag-pic .art-rib { transition: fill .25s, stroke .25s; }
+.bag-pic-name { font-weight: 650; letter-spacing: -.01em; }
+.swatches { display: flex; justify-content: space-between; max-width: 380px; margin: 0 -4px; }
+.swatch { width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; color: transparent; position: relative; transition: transform .2s var(--spring); }
+.swatch::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--bag); }
+.swatch svg { position: relative; stroke-width: 2.6; }
+.swatch[aria-pressed="true"] { color: var(--surface); box-shadow: inset 0 0 0 2px var(--bag); }
+.swatch:active { transform: scale(.92); }
+.two.uneven { grid-template-columns: minmax(0, 1fr) auto; }
+.stepper { display: grid; grid-template-columns: 42px 30px 42px; align-items: center; min-height: 46px; border-radius: 12px; background: var(--surface-2); }
+.stepper button { height: 46px; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--ink); border-radius: 12px; }
+.stepper button:disabled { color: var(--ink-3); opacity: .45; }
+.step-num { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* the box to say or paste what is in it */
+textarea.pack-text { min-height: 132px; }
+.bag-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bag); }
+.pk-bag { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--bag) 9%, transparent); margin-bottom: 6px; }
+.pk-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.pk-row + .pk-row { border-top: 1px solid var(--line); }
+.pk-row .dp-title, .pk-row .check-note { display: block; }
+.pk-row.twice .dp-title { color: var(--ink-3); }
+[data-still] .bag-body, [data-still] .check.found { animation: none; }

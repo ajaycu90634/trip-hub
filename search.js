@@ -32,6 +32,7 @@ function entry(kind, id, title, texts, extra = {}) {
 /**
  * Everything that can be searched, as one flat list.
  * data: { expenses, docs, bookings, plan, items, listNames } with deleted records already left out.
+ * A packing item may carry `where`, the bag and place it is in, so "brown suitcase" finds what is inside.
  */
 export function buildIndex({ expenses = [], docs = [], bookings = [], plan = [], items = [], listNames = {} } = {}) {
   const out = [];
@@ -52,7 +53,7 @@ export function buildIndex({ expenses = [], docs = [], bookings = [], plan = [],
     out.push(entry('plan', p.id, p.title, [p.details, p.type, p.time, 'plan', ...dateWords(p.date)], { date: p.date || '', at: 0 }));
   }
   for (const i of items) {
-    out.push(entry('item', i.id, i.item, [listNames[i.list] || i.list, i.owner, 'checklist list', ...dateWords(i.date)], { date: i.date || '', at: i.at || 0 }));
+    out.push(entry('item', i.id, i.item, [listNames[i.list] || i.list, i.owner, i.note, i.where, 'checklist list', ...dateWords(i.date)], { date: i.date || '', at: i.at || 0 }));
   }
   return out;
 }

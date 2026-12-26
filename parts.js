@@ -47,8 +47,9 @@ function redrawSoon() {
 export function checkRow(it) {
   const done = isDone(it.id);
   const box = h('input', { type: 'checkbox', class: 'visually-hidden', checked: done });
-  const li = h('li', { class: 'check' + (done ? ' done' : '') },
-    h('label', null, box, h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check', 15)), h('span', { class: 'check-text' }, it.item)),
+  const li = h('li', { class: 'check' + (done ? ' done' : ''), 'data-item': it.id },
+    h('label', null, box, h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check', 15)),
+      h('span', { class: 'check-text' }, it.item, it.qty > 1 ? h('span', { class: 'check-qty' }, `× ${it.qty}`) : null, it.note ? h('span', { class: 'check-note' }, it.note) : null)),
     it.owner && it.owner !== 'Both' && people().includes(it.owner) ? avatar(it.owner, personIndex(it.owner), 'xs') : null,
     h('button', { type: 'button', class: 'icon-btn small edit-btn', 'aria-label': `Change: ${it.item}`, onclick: () => listItemSheet(it) }, icon('edit', 15)));
   box.addEventListener('change', async () => {

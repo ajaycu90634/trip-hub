@@ -3,7 +3,7 @@
 // look, so nothing is a surprise when it is saved. Reading the text is done in daytext.js.
 import { h, icon, fmtDate, toast, pickFiles } from './util.js';
 import { S, planFor, dayInfo, isPlanDone, saveDayPlan, rerender } from './store.js';
-import { btn, iconChip, pill, planIcon, openSheet, askConfirm } from './ui.js';
+import { btn, iconChip, pill, planIcon, openSheet, askConfirm, fitToKeyboard } from './ui.js';
 import { dayToText, planDay, shownOrder, splitSentences, cleanScan } from './daytext.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -89,16 +89,6 @@ export function dayEditSheet(date, { addText = '', photo = null } = {}) {
   function changed() { grow(); clearTimeout(timer); draw(); }
   area.addEventListener('input', () => { grow(); clearTimeout(timer); timer = setTimeout(draw, 160); });
 
-  // While the keyboard is up, the box is kept short enough to sit above it, so what is being dictated stays in view.
-  const vv = window.visualViewport;
-  function fit() {
-    if (!vv) return;
-    const keyboardUp = window.innerHeight - vv.height > 120;
-    if (!keyboardUp || document.activeElement !== area) { area.style.maxHeight = ''; return; }
-    const room = vv.offsetTop + vv.height - area.getBoundingClientRect().top - 10;
-    area.style.maxHeight = Math.max(130, Math.round(room)) + 'px';
-  }
-
   async function readPhoto(file) {
     if (reading) return;
     if (!file) [file] = await pickFiles({ multiple: false, accept: 'image/*' });
@@ -161,13 +151,10 @@ export function dayEditSheet(date, { addText = '', photo = null } = {}) {
     subtitle: `${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Day ${d.day}${d.city ? ' · ' + d.city : ''}`,
     footer: [h('div', { class: 'day-foot' }, sum, btn('Save the day', save, 'primary', 'check'))],
     canClose: async () => area.value.replace(/\s+$/, '') === startText || askConfirm('Leave without saving?', 'What you wrote for this day will be lost.', 'Leave', true),
-    onClose: () => { clearTimeout(timer); vv?.removeEventListener('resize', fit); vv?.removeEventListener('scroll', fit); },
+    onClose: () => { clearTimeout(timer); unfit(); },
   });
   s.sheet.classList.add('tall');
-  vv?.addEventListener('resize', fit);
-  vv?.addEventListener('scroll', fit);
-  area.addEventListener('focus', () => setTimeout(fit, 350));
-  area.addEventListener('blur', () => { area.style.maxHeight = ''; });
+  const unfit = fitToKeyboard(area);
   draw();
   requestAnimationFrame(grow);
   if (photo) readPhoto(photo);

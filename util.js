@@ -41,6 +41,7 @@ const ICONS = {
   card: 'M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM1 10h22M5 15h4',
   cash: 'M2 6h20v12H2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 12h.01M18 12h.01',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   close: 'M18 6 6 18M6 6l12 12',
   left: 'M15 18l-6-6 6-6',
   right: 'M9 18l6-6-6-6',

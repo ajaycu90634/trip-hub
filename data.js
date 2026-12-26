@@ -83,6 +83,7 @@ export async function mergeBackup(b, { viaSync = false } = {}) {
   await mergeInto('bookings', [...S.edits.values()], b.bookings, ['booking update', 'booking updates'], (r) => { S.edits = new Map(r.map((e) => [e.id, e])); });
   await mergeInto('plan', [...S.plan.values()], b.plan, ['plan change', 'plan changes'], (r) => { S.plan = new Map(r.map((e) => [e.id, e])); });
   await mergeInto('cash', S.cash, b.cash, ['cash entry', 'cash entries'], (r) => { S.cash = r; });
+  await mergeInto('bags', S.bags, b.bags, ['bag', 'bags'], (r) => { S.bags = r; });
   let docCount = 0;
   for (const meta of b.docs || []) {
     if (!meta || meta.id == null) continue;
@@ -117,7 +118,7 @@ export function buildSnapshot({ withDocs = false } = {}) {
     format: 'triphub-backup', version: 1, exportedAt: Date.now(), from: S.settings.me || '',
     trip: S.trip, tripAt: S.settings.tripAt || 0,
     shared: S.settings.fx ? { fx: { value: S.settings.fx, at: S.settings.fxAt || 1 } } : {},
-    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()], plan: [...S.plan.values()], cash: S.cash,
+    expenses: S.expenses, checks: [...S.checks.values()], items: S.items, bookings: [...S.edits.values()], plan: [...S.plan.values()], cash: S.cash, bags: S.bags,
   };
   if (withDocs) out.docs = S.docs.filter(canSyncDoc);
   return out;

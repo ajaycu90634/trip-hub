@@ -3,10 +3,11 @@
 // is downloaded and it works wherever the keyboard's dictation works, including with no signal.
 import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
-import { S, people, personIndex, categories, tripDays, planAll, planFor, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, saveDayPlan, addItem, removeItem, putExpense, rerender, go } from './store.js';
+import { S, people, personIndex, categories, tripDays, planAll, planFor, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, saveDayPlan, addItem, removeItem, putExpense, liveBags, packItems, rerender, go } from './store.js';
 import { btn, iconChip, openSheet } from './ui.js';
 import { parseCommand, findDay, tidy, wordsToNumbers } from './commands.js';
 import { listPoints, dayToText, planDay } from './daytext.js';
+import { readPacking, spotsOf } from './packtext.js';
 import { dayEditSheet } from './dayeditor.js';
 import { expenseSheet, quickExpense } from './expenses.js';
 import { planSheet, reviewSheet } from './planner.js';
@@ -19,7 +20,7 @@ function context() {
   return {
     me: S.settings.me || '', today: realToday(), days: tripDays(), people: people(), categories: categories(),
     plan: planAll().map((p) => ({ id: p.id, date: p.date, time: p.time, title: p.title, done: isPlanDone(p) })),
-    items: allItems().map((i) => ({ id: i.id, list: i.list, item: i.item, done: isDone(i.id) })),
+    items: allItems().map((i) => ({ id: i.id, list: i.list, item: i.item, done: isDone(i.id) })), bags: liveBags(),
   };
 }
 
@@ -102,6 +103,17 @@ export function commandSheet(initial = '') {
       out.replaceChildren(result('plan', 'blue', 'Add to the plan', r.title, `${shortDay(r.date)}${r.time ? ' at ' + r.time : ' · no set time'}`,
         [btn('Edit first', () => { s.close(); planSheet({ title: r.title, date: r.date, time: r.time }); }, 'soft grow'), btn('Add to plan', save, 'primary grow', 'check')]));
       return;
+    }
+    if (r.kind === 'pack') {
+      const bag = liveBags().find((b) => b.id === r.bag);
+      const { items } = readPacking(r.text, { people: people(), me: S.settings.me, spots: spotsOf(bag.kind) });
+      if (items.length) {
+        const names = items.map((i) => (i.qty > 1 ? `${i.item} × ${i.qty}` : i.item)).join(', ');
+        const save = async () => { const undo = await packItems(bag, items); finish(`In the ${bag.name.toLowerCase()}: ${names}`, undo); };
+        run = save;
+        out.replaceChildren(result('case', 'amber', 'Put in a bag', names, [bag.name, items[0].spot].filter(Boolean).join(' · '), [btn('Put it in', save, 'primary grow', 'check')]));
+        return;
+      }
     }
     if (r.kind === 'item') {
       const day = dayInfo(tripDays().some((d) => d.date === realToday()) ? realToday() : viewDate());

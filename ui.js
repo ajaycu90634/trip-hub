@@ -74,6 +74,17 @@ export function segmented(options, value, onPick, key = '') {
   return wrap;
 }
 
+/** A small number with minus and plus. */
+export function stepper(value, onChange, { min = 1, max = 99, label = 'How many' } = {}) {
+  let n = Math.min(max, Math.max(min, Number(value) || min));
+  const out = h('output', { class: 'step-num', 'aria-live': 'polite' }, String(n));
+  const less = h('button', { type: 'button', 'aria-label': `${label}: one less`, onclick: () => set(n - 1) }, icon('minus', 18));
+  const more = h('button', { type: 'button', 'aria-label': `${label}: one more`, onclick: () => set(n + 1) }, icon('plus', 18));
+  const set = (v, tell = true) => { n = Math.min(max, Math.max(min, v)); out.textContent = String(n); less.disabled = n <= min; more.disabled = n >= max; if (tell) onChange(n); };
+  set(n, false);
+  return h('div', { class: 'stepper' }, less, out, more);
+}
+
 /** Chips: a row of rounded choices, one chosen. `set(value)` changes the choice from outside. */
 export function chipRow(options, value, onPick, label = '') {
   const wrap = h('div', { class: 'chips', role: 'group', 'aria-label': label || 'Filter' });
@@ -243,6 +254,26 @@ export function openSheet(title, body, { onClose, footer, subtitle, canClose } =
   document.addEventListener('keydown', onKey);
   root.append(back);
   return { close, sheet, body: bodyEl, foot };
+}
+
+/**
+ * While the keyboard is up, keeps a tall text box short enough to sit above it, so what is being
+ * dictated stays in view. Returns a function that stops doing so.
+ */
+export function fitToKeyboard(area) {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  const fit = () => {
+    const keyboardUp = window.innerHeight - vv.height > 120;
+    if (!keyboardUp || document.activeElement !== area) { area.style.maxHeight = ''; return; }
+    const room = vv.offsetTop + vv.height - area.getBoundingClientRect().top - 10;
+    area.style.maxHeight = Math.max(130, Math.round(room)) + 'px';
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+  area.addEventListener('focus', () => setTimeout(fit, 350));
+  area.addEventListener('blur', () => { area.style.maxHeight = ''; });
+  return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
 }
 
 export function askConfirm(title, message, okLabel = 'OK', danger = false) {

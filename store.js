@@ -6,7 +6,7 @@ import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 import { dayRecords } from './daytext.js';
 
-export const APP_VERSION = '2.8';
+export const APP_VERSION = '2.9';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -15,10 +15,11 @@ const blankSync = () => ({ on: false, state: 'off', kind: '', message: '', repo:
 export const S = {
   trip: null,
   settings: blankSettings(),
-  expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], docs: [],
+  expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], bags: [], docs: [],
   have: new Set(),     // ids of the files whose contents are on this phone (a synced file can be listed before it arrives)
   tab: 'today', prevTab: 'today', scroll: {}, viewDate: null,
   listTab: 'Pre-trip', owner: 'All', hideDone: false, docsTab: 'Bookings', bookingFilter: 'All', budgetOpen: false,
+  bagOpen: {}, bagSpot: {}, findItem: '',   // which bags are open, the place picked in each, and an item to show after a search
   persisted: null, usage: null, updateReady: null, updating: false, build: null, updateState: '',
   sync: blankSync(),   // what the Settings screen shows about sync; the access token is never kept here
 };
@@ -107,6 +108,14 @@ export function viewDate() {
 
 /** Every checklist item: the trip file's, with changes made on the phones, plus items added on a phone. */
 export const allItems = () => M.mergeChecklist(S.trip?.checklists, S.items);
+/** The bags being packed, oldest first, each with what is in it, and the packing items in no bag. */
+export const packing = (items = allItems()) => M.sortIntoBags(items.filter((i) => i.list === 'Packing'), S.bags);
+export const liveBags = () => packing([]).bags.map((b) => b.bag);
+/** Where a packing item is, in words: "Brown suitcase · Right side". Empty when it is in no bag. */
+export function whereIs(it) {
+  const b = it?.bag && S.bags.find((x) => x.id === it.bag && !x.deleted);
+  return b ? [b.name, it.spot].filter(Boolean).join(' · ') : '';
+}
 export const isDone = (id) => !!S.checks.get(id)?.done;
 export const itemsForDay = (d) => allItems().filter((i) => i.list === `Day ${d.day}` || (i.date === d.date && /^Day /.test(i.list)));
 
@@ -133,8 +142,8 @@ export function bothAmounts(e) {
 /* ---------- changing ---------- */
 
 export async function load() {
-  const [trip, settings, expenses, checks, items, edits, docs, plan, have, cash] = await Promise.all([
-    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'), DB.keys('docdata'), DB.all('cash'),
+  const [trip, settings, expenses, checks, items, edits, docs, plan, have, cash, bags] = await Promise.all([
+    DB.kvGet('trip'), DB.kvGet('settings'), DB.all('expenses'), DB.all('checks'), DB.all('items'), DB.all('bookings'), DB.all('docs'), DB.all('plan'), DB.keys('docdata'), DB.all('cash'), DB.all('bags'),
   ]);
   S.trip = trip || null;
   if (settings) Object.assign(S.settings, settings);
@@ -146,6 +155,7 @@ export async function load() {
   S.plan = new Map(plan.map((p) => [p.id, p]));
   S.have = new Set(have);
   S.cash = cash;
+  S.bags = bags;
 }
 
 export async function saveSettings() { await DB.kvSet('settings', S.settings); }
@@ -157,16 +167,50 @@ export async function toggleCheck(id, done) {
   touch();
 }
 
-export async function addItem(list, date, text, owner) {
-  const rec = { id: M.uid(), list, date, item: text, owner, at: Date.now() };
+export async function addItem(list, date, text, owner, more = {}) {
+  const rec = M.itemRecord({ ...more, id: '', list, date, item: text, owner });
   S.items.push(rec);
   await DB.put('items', rec);
+  touch();
+  return rec;
+}
+
+/**
+ * Puts several things in a bag at once; `packed` ticks them too. `bag` is saved first when it is new.
+ * Returns a function that takes it all back.
+ */
+export async function packItems(bag, list, { packed = true, isNew = false } = {}) {
+  const now = Date.now();
+  if (isNew) await putBag(bag);
+  // One millisecond apart, so they stay in the order they were said.
+  const recs = list.map((i, n) => M.itemRecord({ ...i, id: '', list: 'Packing', date: '', bag: bag.id, created: now + n }, now));
+  const ticks = packed ? recs.map((r) => ({ id: r.id, done: true, at: now })) : [];
+  S.items.push(...recs);
+  for (const t of ticks) S.checks.set(t.id, t);
+  await DB.putMany('items', recs);
+  if (ticks.length) await DB.putMany('checks', ticks);
+  touch();
+  return async () => {
+    const gone = recs.map((r) => ({ ...r, deleted: true, at: Date.now() }));
+    const ids = new Set(gone.map((r) => r.id));
+    S.items = S.items.filter((i) => !ids.has(i.id)).concat(gone);
+    await DB.putMany('items', gone);
+    if (isNew) await putBag({ ...bag, deleted: true, at: Date.now() });
+    touch();
+  };
+}
+
+/** Adds a bag, or saves a change to one. Removing it (`deleted`) leaves its things on the packing list. */
+export async function putBag(rec) {
+  const i = S.bags.findIndex((b) => b.id === rec.id);
+  if (i >= 0) S.bags[i] = rec; else S.bags.push(rec);
+  await DB.put('bags', rec);
   touch();
 }
 
 /** Saves a change to a checklist item. An item from the trip file keeps its id, so the change replaces it. */
 export async function saveItem(it, fields) {
-  const rec = { id: it.id, list: fields.list, date: fields.date || '', item: String(fields.item || '').trim(), owner: fields.owner || 'Both', at: Date.now() };
+  const rec = M.itemRecord({ ...fields, id: it.id, created: it.created || it.at });
   const i = S.items.findIndex((x) => x.id === rec.id);
   if (i >= 0) S.items[i] = rec; else S.items.push(rec);
   await DB.put('items', rec);
@@ -176,7 +220,7 @@ export async function saveItem(it, fields) {
 
 /** Removes a checklist item, whether it was added on a phone or came with the trip file. */
 export async function removeItem(it) {
-  const rec = { id: it.id, list: it.list, date: it.date || '', item: it.item, owner: it.owner || 'Both', deleted: true, at: Date.now() };
+  const rec = { ...M.itemRecord(it), deleted: true };
   const i = S.items.findIndex((x) => x.id === it.id);
   if (i >= 0) S.items[i] = rec; else S.items.push(rec);
   await DB.put('items', rec);
@@ -352,6 +396,6 @@ export async function askToKeep() {
 
 export async function wipeAll() {
   await DB.wipe();
-  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], docs: [], have: new Set(), viewDate: null, sync: blankSync() });
+  Object.assign(S, { trip: null, settings: blankSettings(), expenses: [], checks: new Map(), items: [], edits: new Map(), plan: new Map(), cash: [], bags: [], docs: [], have: new Set(), viewDate: null, bagOpen: {}, bagSpot: {}, sync: blankSync() });
   for (const fn of wipeListeners) fn();
 }

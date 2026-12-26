@@ -5,7 +5,8 @@ tickets and shared expenses on the phone, so it works with no signal.
 
 - **Plan**: a day-by-day timeline you swipe through. Add or change plans, tick each one when
   it is done, and review what you managed. A trip can be loaded from a file or started in the app.
-- **Checklists**: things to do before leaving, packing, and a list for each day.
+- **Checklists**: things to do before leaving, packing, and a list for each day. Packing can be
+  sorted by bag: say, type or paste what went in, and see what is in each bag and where.
 - **Bookings and files**: booking references, with PDFs and photos that open offline.
 - **Money**: who paid, who owes whom, and totals in two currencies. A photo of a receipt
   fills in the amount, the shop and the date.
@@ -22,7 +23,8 @@ Receipt photos are read on the phone itself.
 
 Nothing is sent anywhere unless you turn on phone sync. Sync stores one file in a private
 repository of your own. The file is encrypted on the phone before it is sent (AES-256-GCM),
-so GitHub holds only locked text. Tickets, receipt photos and other files are never sent.
+so GitHub holds only locked text. Tickets, receipt photos and other files are encrypted the same
+way, one by one. Files in the Passports & visa folder are never sent.
 
 ## Using it on an iPhone
 

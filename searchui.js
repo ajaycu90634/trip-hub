@@ -1,13 +1,14 @@
 // The search screen: one box that looks through expenses, files, bookings, the plan and the checklists.
 import * as M from './model.js';
 import { h, icon, fmtDate, fmtBytes } from './util.js';
-import { S, liveExpenses, liveDocs, bookings, planAll, allItems, isPlanDone, isDone, bothAmounts, tripDays, people, go } from './store.js';
+import { S, liveExpenses, liveDocs, bookings, planAll, allItems, isPlanDone, isDone, bothAmounts, tripDays, people, whereIs, go } from './store.js';
 import { iconChip, openSheet } from './ui.js';
 import { buildIndex, runSearch, queryTokens } from './search.js';
 import { categoryIcon, bookingIcon } from './parts.js';
 import { expenseSheet, settleSheet } from './expenses.js';
 import { bookingSheet, openDoc, statusPill } from './documents.js';
 import { planSheet } from './planner.js';
+import { revealItem } from './bags.js';
 
 const GROUPS = [['expense', 'Expenses'], ['file', 'Files'], ['booking', 'Bookings'], ['plan', 'Plan'], ['item', 'Checklists']];
 const LIST_NAMES = { 'Pre-trip': 'To do', Packing: 'Packing' };
@@ -46,7 +47,7 @@ export function searchSheet(initial = '') {
   const load = () => {
     const days = tripDays();
     const plan = planAll().filter((p) => days.some((d) => d.date === p.date));
-    const data = { expenses: liveExpenses(), docs: liveDocs(), bookings: bookings(), plan, items: allItems() };
+    const data = { expenses: liveExpenses(), docs: liveDocs(), bookings: bookings(), plan, items: allItems().map((i) => ({ ...i, where: whereIs(i) })) };
     records = Object.fromEntries(Object.entries({ expense: data.expenses, file: data.docs, booking: data.bookings, plan: data.plan, item: data.items }).map(([k, list]) => [k, new Map(list.map((r) => [r.id, r]))]));
     index = buildIndex({ ...data, listNames: LIST_NAMES });
   };
@@ -85,6 +86,11 @@ export function searchSheet(initial = '') {
       return row(iconChip('plan', 'teal', 18), marked(rec.title, tokens), marked(`${day(rec.date)}${rec.time ? ' · ' + rec.time : ''}${isPlanDone(rec) ? ' · done' : ''}`, tokens), null, () => planSheet(rec));
     }
     const daily = /^Day \d+$/.test(rec.list);
+    // Something packed shows the bag and the place it is in, which is usually what is being looked for.
+    if (rec.list === 'Packing') {
+      return row(iconChip(rec.where ? 'case' : 'lists', rec.where ? 'amber' : 'violet', 18), marked(rec.item + (rec.note ? ` (${rec.note})` : ''), tokens), marked([rec.where || 'Packing · not in a bag', isDone(rec.id) ? 'packed' : null].filter(Boolean).join(' · '), tokens), null,
+        () => { s.close(); revealItem(rec); go('lists'); });
+    }
     return row(iconChip('lists', 'violet', 18), marked(rec.item, tokens), `${daily ? `${rec.list} checklist` : (LIST_NAMES[rec.list] || rec.list)}${isDone(rec.id) ? ' · ticked' : ''}`, null, () => {
       s.close();
       S.listTab = daily ? 'Daily' : rec.list;

@@ -2,8 +2,9 @@
 // and the review that shows what was done and what was missed.
 import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
-import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, saveItem, removeItem, restoreItem, allItems, categories, updateTrip, people, rerender, go } from './store.js';
-import { btn, field, group, chipRow, ring, bar, openSheet, askConfirm } from './ui.js';
+import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, saveItem, removeItem, restoreItem, allItems, categories, updateTrip, people, liveBags, rerender, go } from './store.js';
+import { btn, field, group, chipRow, ring, bar, stepper, openSheet, askConfirm } from './ui.js';
+import { spotsOf } from './packtext.js';
 import { dayEditSheet } from './dayeditor.js';
 
 const KIND_LABELS = { Sight: 'See', Food: 'Eat', Travel: 'Travel', Tour: 'Tour', Stay: 'Stay', Prep: 'To do', Other: 'Other' };
@@ -69,6 +70,7 @@ export function listItemSheet(existing = null) {
   const itsDay = existing && isDay(existing.list) ? (days.find((d) => `Day ${d.day}` === existing.list)?.date || existing.date) : defaultDate();
   const f = {
     text: existing?.item || '', list: existing ? (isDay(existing.list) ? 'day' : existing.list) : 'Pre-trip',
+    note: existing?.note || '', qty: existing?.qty || 1, bag: existing?.bag || '', spot: existing?.spot || '',
     date: days.some((d) => d.date === itsDay) ? itsDay : (days[0]?.date || ''), owner: existing?.owner && ['Both', ...p].includes(existing.owner) ? existing.owner : (existing ? 'Both' : (S.owner === 'All' ? 'Both' : S.owner)),
   };
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
@@ -77,15 +79,30 @@ export function listItemSheet(existing = null) {
   const lists = [['Pre-trip', 'To do before the trip'], ['Packing', 'Packing'], ...named.map((l) => [l, l])];
   if (days.length) lists.push(['day', 'A day of the trip']);
   const dayField = field('Which day?', h('select', { class: 'input', value: f.date, onchange: (e) => { f.date = e.target.value; } }, days.map((d) => h('option', { value: d.date }, `${dayLabel(d)} · Day ${d.day}`))));
-  const showDay = () => { dayField.hidden = f.list !== 'day'; };
+  // Packing items can also say how many, a detail such as the colour, and which bag they are in and where.
+  const bags = liveBags();
+  if (!bags.some((b) => b.id === f.bag)) f.bag = '';
+  const spotField = h('div');
+  const showSpots = () => {
+    const b = bags.find((x) => x.id === f.bag);
+    spotField.hidden = !b;
+    spotField.replaceChildren(...(b ? [group('Where in it?', chipRow([...spotsOf(b.kind), ['', 'Not set']], f.spot, (v) => { f.spot = v; }, 'Place in the bag'))] : []));
+  };
+  const packFields = h('div', { class: 'pane' },
+    bags.length ? group('Which bag?', chipRow([...bags.map((b) => [b.id, b.name]), ['', 'Not in a bag']], f.bag, (v) => { if (f.bag !== v) f.spot = ''; f.bag = v; showSpots(); }, 'Bag')) : null,
+    spotField,
+    h('div', { class: 'two uneven' }, field('Detail', h('input', { class: 'input', value: f.note, placeholder: 'Colour, brand, what for', autocomplete: 'off', oninput: (e) => { f.note = e.target.value; } })),
+      group('How many', stepper(f.qty, (n) => { f.qty = n; }))));
+  const showDay = () => { dayField.hidden = f.list !== 'day'; packFields.hidden = f.list !== 'Packing'; showSpots(); };
   const save = async () => {
     const text = f.text.trim();
     if (!text) { error.textContent = 'Type the item first.'; error.hidden = false; input.focus(); return; }
     const d = days.find((x) => x.date === f.date);
     const list = f.list === 'day' ? (d ? `Day ${d.day}` : 'Pre-trip') : f.list;
     const date = f.list === 'day' && d ? d.date : '';
-    if (existing) await saveItem(existing, { list, date, item: text, owner: f.owner });
-    else await addItem(list, date, text, f.owner);
+    const more = list === 'Packing' ? { note: f.note, qty: f.qty, bag: f.bag, spot: f.spot } : {};
+    if (existing) await saveItem(existing, { list, date, item: text, owner: f.owner, ...more });
+    else await addItem(list, date, text, f.owner, more);
     if (!existing) S.listTab = f.list === 'day' ? 'Daily' : f.list;
     if (f.list === 'day' && d && !existing) S.viewDate = d.date;
     s.close();
@@ -104,7 +121,7 @@ export function listItemSheet(existing = null) {
   listChips.classList.add('scroll');
   const s = openSheet(existing ? 'Change this item' : 'Add a checklist item', [
     field('Item', input),
-    group('Which list?', listChips), dayField,
+    group('Which list?', listChips), dayField, packFields,
     group('Whose is it?', chipRow([['Both', 'Both of us'], ...p.map((n) => [n, n])], f.owner, (v) => { f.owner = v; }, 'Owner')),
     error,
   ], { footer });

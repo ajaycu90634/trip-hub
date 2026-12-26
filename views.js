@@ -1,7 +1,7 @@
 // The Today, Plan and Checklists screens.
 import * as M from './model.js';
 import { h, icon, fmtDate, isStandalone, isIOS, greeting, reducedMotion } from './util.js';
-import { S, people, fxRate, realToday, viewDate, isLive, phase, dayInfo, tripDays, planAll, stayOn, allItems, isDone, itemsForDay, bookings, liveExpenses, saveSettings, addItem, rerender, go, onMount } from './store.js';
+import { S, people, fxRate, realToday, viewDate, isLive, phase, dayInfo, tripDays, planAll, stayOn, allItems, isDone, itemsForDay, packing, bookings, liveExpenses, saveSettings, addItem, rerender, go, onMount } from './store.js';
 import { card, cardHead, count, btn, pageHead, segmented, chipRow, ring, bar, avatar, iconChip, pill, dayStrip, empty, openSheet, actionRow } from './ui.js';
 import { checkRow, timeline, stayCard, nowAndNext } from './parts.js';
 import { expenseRow, expenseSheet, scanReceipt } from './expenses.js';
@@ -14,6 +14,7 @@ import { dayEditSheet } from './dayeditor.js';
 import { guideSheet, fileHelpSheet, setupCard } from './guide.js';
 import { commandSheet } from './commandui.js';
 import { cashRow } from './cash.js';
+import { bagShelf } from './bags.js';
 
 const dayMonth = { weekday: 'short', day: 'numeric', month: 'short' };
 const shortRange = (a, b) => `${fmtDate(a, dayMonth)} to ${fmtDate(b, dayMonth)} ${b.slice(0, 4)}`;
@@ -291,23 +292,33 @@ export function viewLists() {
   ];
 
   // A slim tally, then what is still open, then what is done in a quieter block of its own.
-  const groups = (list, tone, emptyText, add) => {
+  const tally = (list, tone, word = 'done') => {
     const done = doneOf(list);
+    return h('div', { class: 'listhead' },
+      h('div', { class: 'listhead-top' }, h('span', { class: 'listhead-big' }, `${done} of ${list.length}`, h('small', null, word)),
+        h('span', { class: 'muted small' }, list.length && done === list.length ? 'All finished' : `${list.length - done} left${S.owner === 'All' ? '' : ' for ' + S.owner}`)),
+      bar(list.length ? done / list.length : 0, tone));
+  };
+  const openThenDone = (list, emptyText, add) => {
     const open = list.filter((i) => !isDone(i.id));
     const ticked = list.filter((i) => isDone(i.id));
     return [
-      h('div', { class: 'listhead' },
-        h('div', { class: 'listhead-top' }, h('span', { class: 'listhead-big' }, `${done} of ${list.length}`, h('small', null, 'done')),
-          h('span', { class: 'muted small' }, list.length && done === list.length ? 'All finished' : `${list.length - done} left${S.owner === 'All' ? '' : ' for ' + S.owner}`)),
-        bar(list.length ? done / list.length : 0, tone)),
       card(open.length ? h('ul', { class: 'checks' }, open.map(checkRow)) : h('p', { class: 'muted small' }, list.length ? 'Everything here is ticked.' : emptyText), add),
       ticked.length && !S.hideDone ? h('section', { class: 'card quiet' }, h('div', { class: 'group-label' }, `Done · ${ticked.length}`), h('ul', { class: 'checks' }, ticked.map(checkRow))) : null,
     ];
   };
 
+  if (S.listTab === 'Packing') {
+    const list = items.filter((i) => i.list === 'Packing' && mine(i));
+    const { bags, loose } = packing(list);
+    out.push(tally(list, 'violet', 'packed'), bagShelf(bags));
+    if (bags.length) out.push(h('div', { class: 'block-row' }, h('h2', { class: 'block-title' }, 'Not in a bag yet'), loose.length ? count(String(loose.length)) : null));
+    out.push(openThenDone(loose, 'Everything on the list is in a bag.', adder('Packing')));
+    return out;
+  }
   if (S.listTab !== 'Daily') {
     const list = items.filter((i) => i.list === S.listTab && mine(i));
-    out.push(groups(list, S.listTab === 'Packing' ? 'violet' : 'blue', 'Nothing on this list yet.', adder(S.listTab)));
+    out.push(tally(list, 'blue'), openThenDone(list, 'Nothing on this list yet.', adder(S.listTab)));
     return out;
   }
 
@@ -320,6 +331,6 @@ export function viewLists() {
   onMount(() => strip.select(d.date, false));
   out.push(strip);
   out.push(h('div', { class: 'eyebrow' }, `Day ${d.day}${d.city ? ' · ' + d.city : ''} · ${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}`));
-  out.push(groups(list, 'green', 'Nothing to tick off this day.', adder(`Day ${d.day}`, d.date)));
+  out.push(tally(list, 'green'), openThenDone(list, 'Nothing to tick off this day.', adder(`Day ${d.day}`, d.date)));
   return out;
 }

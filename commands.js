@@ -255,6 +255,16 @@ function readTick(text, ctx) {
   return { kind: 'tick', done, phrase, matches: candidates(phrase, ctx, done) };
 }
 
+/** "Pack two towels in the brown suitcase", for a bag that exists. What goes in is read by packtext.js. */
+function readPack(text, ctx) {
+  for (const b of ctx.bags || []) {
+    const name = tidy(b.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = name && text.match(new RegExp(`^(?:please )?(?:pack|put|add) (.+?) (?:in|into|inside|to|of) (?:the |my |our )?${name}$`));
+    if (m) return { kind: 'pack', bag: b.id, text: m[1] };
+  }
+  return null;
+}
+
 const LIST_WORDS = [[/pack(?:ing)?(?: list)?/, 'Packing'], [/(?:to ?do|todo|pre-?trip|before (?:the )?trip)(?: list)?/, 'Pre-trip'], [/(?:today'?s?|the day'?s?|daily)(?: check)?(?: ?list)?/, 'day'], [/check ?list|list/, 'Pre-trip']];
 
 function readItem(text) {
@@ -295,12 +305,13 @@ const TABS = [[/today|home/, 'today'], [/plan|itinerary|schedule/, 'plan'], [/(?
 
 /**
  * Works out what a command means.
- * ctx: { me, today, days: [{date, day}], plan: [{id, date, time, title, done}], items: [{id, list, item, done}], people: [a, b], categories: [] }
+ * ctx: { me, today, days: [{date, day}], plan: [{id, date, time, title, done}], items: [{id, list, item, done}], bags: [{id, name}], people: [a, b], categories: [] }
  * Returns one of:
  *   { kind: 'tick', done, phrase, matches: [{ type: 'plan' | 'item', id, title, ... }] }   (matches may be empty)
  *   { kind: 'expense', amount, currency, desc, category, paidBy, method, date }
  *   { kind: 'plan', title, date, time }
  *   { kind: 'item', list: 'Packing' | 'Pre-trip' | 'day', text }
+ *   { kind: 'pack', bag, text }   (put something in a bag; `bag` is its id)
  *   { kind: 'cash' } | { kind: 'cash-add', person, amount, currency, note } | { kind: 'cash-give', from, to, amount, currency } | { kind: 'cash-count', person, amount, currency }
  *   { kind: 'day', date, said }   (open that day to edit it as a whole; `said` is false when no day was named)
  *   { kind: 'go', tab } | { kind: 'next' } | { kind: 'review' } | { kind: 'none' }
@@ -317,7 +328,7 @@ export function parseCommand(input, ctx) {
   };
   if (r.kind === 'expense') r.desc = recase(r.desc);
   if (r.kind === 'plan') r.title = recase(r.title);
-  if (r.kind === 'item') r.text = recase(r.text);
+  if (r.kind === 'item' || r.kind === 'pack') r.text = recase(r.text);
   return r;
 }
 
@@ -331,6 +342,8 @@ function understand(input, ctx) {
     const tab = TABS.find(([re]) => new RegExp(`^(?:${re.source})$`).test(m[1]));
     if (tab) return { kind: 'go', tab: tab[1] };
   }
+  const pack = readPack(text, ctx);
+  if (pack) return pack;
   const day = readDay(text, ctx);
   if (day) return day;
   const cash = readCash(text, ctx);

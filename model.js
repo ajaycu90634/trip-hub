@@ -12,6 +12,8 @@ export function slug(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
 
+export const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+
 export const checkId = (list, item) => slug(list) + '|' + slug(item);
 
 /* ---------- money ---------- */
@@ -215,7 +217,8 @@ export function mergePlan(base = [], records = []) {
 /**
  * The checklists as they should be shown. Items from the trip file come first; a record with the
  * same id replaces its item (an edit) or hides it (a removal); other records are items added on a phone.
- * A changed item keeps its id, so its tick stays with it.
+ * A changed item keeps its id, so its tick stays with it. Added items keep the order they were added in.
+ * Packing items may also say which bag they are in: `bag` (its id), `spot` (the place inside), `qty` and `note`.
  */
 export function mergeChecklist(base = [], records = []) {
   const recs = new Map();
@@ -230,8 +233,30 @@ export function mergeChecklist(base = [], records = []) {
     if (r?.deleted) continue;
     out.push(r ? { ...r, edited: true } : { ...c, id });
   }
-  for (const r of recs.values()) if (!used.has(r.id) && !r.deleted) out.push({ ...r, custom: true });
+  const added = [...recs.values()].filter((r) => !used.has(r.id) && !r.deleted);
+  const when = (r) => Number(r.created) || Number(r.at) || 0;
+  for (const r of added.sort((a, b) => when(a) - when(b))) out.push({ ...r, custom: true });
   return out;
+}
+
+/** One checklist item as it is stored. The packing details are kept only when there are any. */
+export function itemRecord(it, now = Date.now()) {
+  const rec = { id: it.id || uid(), list: it.list, date: it.date || '', item: String(it.item || '').trim(), owner: it.owner || 'Both', created: Number(it.created) || Number(it.at) || now, at: now };
+  const note = String(it.note || '').trim();
+  const qty = Math.min(99, Math.max(1, Math.round(Number(it.qty) || 1)));
+  if (note) rec.note = note;
+  if (qty > 1) rec.qty = qty;
+  if (it.list === 'Packing' && it.bag) { rec.bag = it.bag; if (it.spot) rec.spot = it.spot; }
+  return rec;
+}
+
+/** Packing items sorted into the bags they are in. Things in no bag, or in one that was removed, are `loose`. */
+export function sortIntoBags(items = [], bags = []) {
+  const live = bags.filter((b) => b && !b.deleted).sort((a, b) => (Number(a.created) || 0) - (Number(b.created) || 0));
+  const inBag = new Map(live.map((b) => [b.id, []]));
+  const loose = [];
+  for (const it of items) (inBag.get(it.bag) || loose).push(it);
+  return { bags: live.map((bag) => ({ bag, items: inBag.get(bag.id) })), loose };
 }
 
 /** A new, empty trip made in the app instead of loaded from a file. */
