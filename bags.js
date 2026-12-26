@@ -6,7 +6,7 @@ import { h, icon, toast, reducedMotion } from './util.js';
 import { S, people, personIndex, isDone, packing, liveBags, putBag, packItems, rerender, onMount } from './store.js';
 import { btn, field, group, chipRow, segmented, bar, avatar, iconChip, pill, openSheet, askConfirm, fitToKeyboard } from './ui.js';
 import { checkRow } from './parts.js';
-import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, spotLabel, inPlace, readPacking, matchUp, bagNamed } from './packtext.js';
+import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, spotLabel, spotPart, inPlace, readPacking, matchUp, bagNamed } from './packtext.js';
 
 const plural = (n, word = 'thing') => `${n} ${word}${n === 1 ? '' : 's'}`;
 const tint = (bag) => ({ '--bag': `var(--bag-${BAG_COLORS.includes(bag?.color) ? bag.color : 'grey'})` });
@@ -49,17 +49,20 @@ function openCase(bag, items) {
     const done = here.filter((i) => isDone(i.id)).length;
     return h('button', { type: 'button', class: ('zone ' + look).trim(), 'aria-pressed': String(picked === spot), 'aria-label': `${spotLabel(bag.kind, spot)}: ${plural(here.length)}, ${done} packed`,
       onclick: () => pick(spot) }, extra,
-    h('span', { class: 'zone-name' }, kind.big?.includes(spot) ? spot.replace(' side', '') : spot), h('span', { class: 'zone-n' + (here.length ? '' : ' none') }, here.length ? String(here.length) : 'Empty'),
-    here.length ? h('span', { class: 'zone-dots', 'aria-hidden': 'true' }, here.slice(0, 15).map((i) => h('i', { class: isDone(i.id) ? 'on' : '' }))) : null);
+    h('span', { class: 'zone-name' }, kind.big?.includes(spot) || kind.lid?.includes(spot) ? M.capital(spotPart(spot)) : spot), h('span', { class: 'zone-n' + (here.length ? '' : ' none') }, here.length ? String(here.length) : 'Empty'),
+    here.length ? h('span', { class: 'zone-dots', 'aria-hidden': 'true' }, here.slice(0, 24).map((i) => h('i', { class: isDone(i.id) ? 'on' : '' }))) : null);
   };
-  const extra = kind.extra.filter((s) => s !== 'Handle side' && (items.some((i) => i.spot === s) || picked === s));
+  const extra = kind.extra.filter((s) => s !== 'Handle side' && !kind.lid?.includes(s) && (items.some((i) => i.spot === s) || picked === s));
   // A suitcase: the small half with the zip and the maker's name on top, the big half with the handle below it.
   if (kind.big) {
-    const n = items.filter((i) => inPlace(bag.kind, i.spot, 'Handle side')).length;
+    const inHalf = (half) => items.filter((i) => inPlace(bag.kind, i.spot, half)).length;
+    const head = (half) => h('button', { type: 'button', class: 'base-name', 'aria-pressed': String(picked === half), 'aria-label': `All of the ${half.toLowerCase()}: ${plural(inHalf(half))}`, onclick: () => pick(half) }, h('span', { class: 'zone-name' }, half), h('span', { class: 'base-n' }, String(inHalf(half))));
+    const logo = bag.brand ? h('span', { class: 'logo', 'aria-hidden': 'true' }, bag.brand) : null;
+    const parts = items.some((i) => kind.lid.includes(i.spot)); // the top side is one place until something is said to be on its left or right
     return h('div', { class: 'case halves', role: 'group', 'aria-label': `Places in the ${bag.name}`, style: { '--zones': String(kind.big.length) } },
-      zone('Top side', 'lid', bag.brand ? h('span', { class: 'logo', 'aria-hidden': 'true' }, bag.brand) : null),
+      parts ? h('div', { class: 'lid parts' }, logo, head('Top side'), kind.lid.map((s) => zone(s))) : zone('Top side', 'lid', logo),
       h('div', { class: 'base' },
-        h('button', { type: 'button', class: 'base-name', 'aria-pressed': String(picked === 'Handle side'), 'aria-label': `All of the handle side: ${plural(n)}`, onclick: () => pick('Handle side') }, h('span', { class: 'zone-name' }, 'Handle side'), h('span', { class: 'base-n' }, String(n))),
+        head('Handle side'),
         kind.big.map((s) => zone(s)), extra.map((s) => zone(s, 'wide'))));
   }
   return h('div', { class: 'case ' + noun(bag.kind).replace(' ', '-'), role: 'group', 'aria-label': `Places in the ${bag.name}`, style: { '--zones': String(kind.spots.length) } },

@@ -8,7 +8,7 @@ import { dayRecords } from './daytext.js';
 import { fixRecord } from './names.js';
 import { spotLabel } from './packtext.js';
 
-export const APP_VERSION = '3.2';
+export const APP_VERSION = '3.3';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });

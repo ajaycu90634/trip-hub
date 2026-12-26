@@ -663,9 +663,13 @@ textarea.day-text { min-height: 200px; max-height: 46dvh; line-height: 1.5; resi
 .case.halves .lid { min-height: 84px; padding-top: 14px; border-radius: 18px 18px 7px 7px; }
 .case.halves .lid::before { content: ""; position: absolute; inset: 4px; border: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); border-radius: 12px 12px 3px 3px; pointer-events: none; }
 .case .lid .zone-dots { max-width: none; }
-.logo { position: absolute; top: 15px; right: 16px; max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .56rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bag); }
+.logo { position: absolute; top: 15px; right: 16px; max-width: 30%; max-height: 2.5em; overflow: hidden; text-align: right; line-height: 1.25; font-size: .56rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bag); }
 .case .base { display: grid; grid-template-columns: repeat(var(--zones), minmax(0, 1fr)); border-radius: 7px 7px 18px 18px; overflow: hidden; }
 .case .base .zone { border-radius: 0; min-height: 90px; padding-top: 8px; }
+.case .lid.parts { position: relative; min-height: 0; padding: 4px 4px 6px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; }
+.case .lid.parts .zone { min-height: 72px; padding-top: 4px; padding-bottom: 10px; border-radius: 0; }
+.case .lid.parts .base-name { padding-top: 10px; }
+.case .lid.parts .logo { top: 14px; pointer-events: none; }
 .base-name { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 10px 7px; border: 0; background: none; color: var(--ink); transition: background .2s; }
 .base-name[aria-pressed="true"] { background: color-mix(in srgb, var(--bag) 20%, transparent); }
 .base-name .zone-name { color: var(--ink); font-weight: 600; }
