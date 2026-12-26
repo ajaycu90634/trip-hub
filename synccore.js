@@ -171,7 +171,7 @@ function httpError(res) {
  * check() -> resolves if the repository is visible with this token
  * Files kept beside the main copy, by their path in the repository:
  * putFile(path, text, sha) -> { sha } | { conflict }
- * getFile(path) -> { text } | { missing }
+ * getFile(path, etag) -> { text, etag } | { missing } | { unchanged }
  * statFile(path) -> { sha, size } | { missing }
  * deleteFile(path, sha) -> { ok } | { missing } | { conflict }
  */
@@ -221,12 +221,13 @@ export function githubRemote({ api = 'https://api.github.com', repo, path = 'tri
       const out = await res.json();
       return { sha: out.content?.sha || '' };
     },
-    async getFile(p) {
+    async getFile(p, etag) {
       // The "raw" form is the only one GitHub offers for files over 1 MB, and it answers without a redirect.
-      const res = await call(fileUrl(p), { headers: { ...headers, Accept: 'application/vnd.github.raw+json' } });
+      const res = await call(fileUrl(p), { headers: { ...headers, Accept: 'application/vnd.github.raw+json', ...(etag ? { 'If-None-Match': etag } : {}) } });
+      if (res.status === 304) return { unchanged: true };
       if (res.status === 404) return { missing: true };
       if (!res.ok) throw httpError(res);
-      return { text: await res.text() };
+      return { text: await res.text(), etag: res.headers?.get?.('etag') || '' };
     },
     async statFile(p) {
       const res = await call(fileUrl(p), { headers });

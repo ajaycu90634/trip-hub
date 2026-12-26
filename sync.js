@@ -6,6 +6,8 @@
 import * as DB from './db.js';
 import { S, rerender, onLocalChange, onWipe, fileCounts, storeDocBytes, updateDocMeta, refreshStorage } from './store.js';
 import { buildSnapshot, mergeBackup } from './data.js';
+import { lookInInbox, fitBags } from './inbox.js';
+import { toast } from './util.js';
 import { githubRemote, syncRound, syncFiles, openFile, canSyncDoc, makeSetupCode, readSetupCode, SyncError, validRepo } from './synccore.js';
 
 const POLL_MS = 20000;   // how often an open app asks "anything new?"
@@ -14,6 +16,7 @@ const SOON_MS = 2500;    // wait this long after a change, so a burst of taps is
 let cfg = null;          // { repo, token, api }: kept out of S so it can never reach a backup or the screen
 let remote = null;
 let memory = { etag: '', sha: '', remoteSig: null };
+let mailbox = {};         // the inbox's key and the last thing seen in it
 let timer = 0, running = false, again = false, applying = false, started = false;
 let changes = 0;         // counts local changes, to know whether any arrived during a round
 let holdUntil = 0;       // after a problem, automatic tries pause until this time
@@ -42,6 +45,7 @@ function use(c) {
   cfg = c;
   remote = githubRemote({ api: apiBase(c), repo: c.repo, token: c.token });
   memory = { etag: '', sha: '', remoteSig: null };
+  mailbox = {};
   holdUntil = 0;
   fileNote = '';
   setStatus({ on: true, state: 'idle', kind: '', message: '', repo: c.repo, lastOk: c.lastOk || 0, pending: false });
@@ -96,6 +100,7 @@ export async function runSync({ replace = false, manual = false } = {}) {
     holdUntil = 0;
     setStatus({ state: 'idle', kind: '', message: '', pending: changes !== seen, lastOk: now });
     if (out.pulled) refreshScreen();
+    await inboxPass();
     await filePass();
     return true;
   } catch (err) {
@@ -110,6 +115,26 @@ export async function runSync({ replace = false, manual = false } = {}) {
   } finally {
     running = false;
     if (again) { again = false; soon(200, true); }
+  }
+}
+
+/* ---------- the inbox: a packing list sent from the computer ---------- */
+
+/** Runs after each round, when this phone is known to have the newest data. Trouble here never undoes the round. */
+async function inboxPass() {
+  if (!cfg) return;
+  try {
+    const mail = await lookInInbox({ remote, secret: cfg.token, memory: mailbox });
+    if (!mail || !cfg) return;
+    applying = true;
+    let count = 0;
+    try { count = (await mergeBackup(fitBags(mail, { bags: S.bags, items: S.items }), { viaSync: true })).count; } finally { applying = false; }
+    if (!count) return;
+    again = true; // the other phone gets it with the next round, which follows at once
+    refreshScreen();
+    toast(mail.bags.length === 1 ? `${mail.bags[0].name} updated: see Lists, Packing` : 'Packing list updated');
+  } catch (err) {
+    if (!(err instanceof SyncError)) console.error('Inbox failed', err);
   }
 }
 

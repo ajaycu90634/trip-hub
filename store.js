@@ -7,7 +7,7 @@ import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 import { dayRecords } from './daytext.js';
 import { fixRecord } from './names.js';
 
-export const APP_VERSION = '3.0';
+export const APP_VERSION = '3.1';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
