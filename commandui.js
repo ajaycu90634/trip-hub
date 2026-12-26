@@ -6,6 +6,7 @@ import { h, icon, fmtDate, toast } from './util.js';
 import { S, people, personIndex, categories, tripDays, planAll, planFor, isPlanDone, allItems, isDone, realToday, viewDate, dayInfo, fxRate, cashNow, cashMethod, putCash, toggleCheck, savePlanEntry, removePlanEntry, saveDayPlan, addItem, removeItem, putExpense, liveBags, packItems, rerender, go } from './store.js';
 import { btn, iconChip, openSheet } from './ui.js';
 import { parseCommand, findDay, tidy, wordsToNumbers } from './commands.js';
+import { fixNames } from './names.js';
 import { listPoints, dayToText, planDay } from './daytext.js';
 import { readPacking, spotsOf } from './packtext.js';
 import { dayEditSheet } from './dayeditor.js';
@@ -224,7 +225,7 @@ export function commandSheet(initial = '') {
     return true;
   }
 
-  const read = () => { run = null; if (!showList(input.value)) show(parseCommand(input.value, context())); };
+  const read = () => { run = null; const said = fixNames(input.value, people()); if (!showList(said)) show(parseCommand(said, context())); };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 220); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); clearTimeout(timer); read(); run?.(); } });
 

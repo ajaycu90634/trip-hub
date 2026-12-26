@@ -2,9 +2,10 @@
 // (the keyboard's microphone), pasted, or read from a photo; underneath, the day is drawn as it will
 // look, so nothing is a surprise when it is saved. Reading the text is done in daytext.js.
 import { h, icon, fmtDate, toast, pickFiles } from './util.js';
-import { S, planFor, dayInfo, isPlanDone, saveDayPlan, rerender } from './store.js';
+import { S, people, planFor, dayInfo, isPlanDone, saveDayPlan, rerender } from './store.js';
 import { btn, iconChip, pill, planIcon, openSheet, askConfirm, fitToKeyboard } from './ui.js';
 import { dayToText, planDay, shownOrder, splitSentences, cleanScan } from './daytext.js';
+import { fixNames } from './names.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -47,7 +48,7 @@ export function dayEditSheet(date, { addText = '', photo = null } = {}) {
   const splitNow = () => { const next = splitSentences(area.value); if (next === area.value) say('Every line is already one sentence.'); else { say(''); setText(next); } };
   /** Changes the text from a button, remembering what it was so Undo can put it back. */
   const setText = (text) => { undoStack.push(area.value); undoChip.hidden = false; area.value = text; changed(); };
-  const read = () => planDay(current(), area.value, { city: d.city });
+  const read = () => planDay(current(), fixNames(area.value, people()), { city: d.city });
 
   function draw() {
     const plan = read();

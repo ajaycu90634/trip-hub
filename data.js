@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { h, toast, todayISO, pickFiles, shareFile, b64encode, b64decode, isIOS } from './util.js';
-import { S, people, liveDocs, setTrip, saveSettings, askToKeep, refreshStorage, rerender, go, wipeAll, touch } from './store.js';
+import { S, people, liveDocs, setTrip, saveSettings, tidyNames, askToKeep, refreshStorage, rerender, go, wipeAll, touch } from './store.js';
 import { openSheet, askConfirm } from './ui.js';
 import { canSyncDoc } from './synccore.js';
 
@@ -106,6 +106,7 @@ export async function mergeBackup(b, { viaSync = false } = {}) {
     docCount++;
   }
   if (docCount) parts.push(`${docCount} ${docCount === 1 ? 'document' : 'documents'}`);
+  if (count) await tidyNames(); // a phone that has not been updated may still send a misspelt name
   return { summary: parts.length ? 'Added ' + parts.join(', ') : 'Nothing new', count: count + docCount };
 }
 

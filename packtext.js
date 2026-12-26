@@ -3,6 +3,7 @@
 // It only works out what was meant; the screen shows the list before anything is saved.
 // No browser APIs here, so it can be tested with `node --test`.
 import { wordLike } from './commands.js';
+import { fixNames, soundsLike } from './names.js';
 
 /** The kinds of bag, and the places inside each one. A place marked `extra` is shown only when it is used. */
 export const BAG_KINDS = {
@@ -23,38 +24,27 @@ const COLOR_WORDS = { brown: 'brown', tan: 'brown', chocolate: 'brown', coffee: 
   green: 'green', olive: 'green', red: 'red', maroon: 'red', wine: 'red', burgundy: 'red', pink: 'pink', purple: 'pink', beige: 'beige', cream: 'beige', white: 'beige', yellow: 'beige', gold: 'beige', orange: 'red' };
 // Words that only describe: on their own they belong to the thing said just before.
 const DESCRIBING = new Set([...Object.keys(COLOR_WORDS), 'dark', 'light', 'pale', 'bright', 'colour', 'color', 'coloured', 'colored', 'and', 'in', 'flowery', 'floral', 'flower', 'print', 'printed', 'checked', 'checkered',
-  'striped', 'stripes', 'plain', 'dotted', 'polka', 'denim', 'leather', 'woollen', 'woolen', 'wool', 'cotton', 'silk', 'linen', 'velvet', 'long', 'short', 'small', 'medium', 'large', 'big', 'new', 'old', 'thick', 'thin', 'warm']);
+  'striped', 'stripes', 'check', 'checks', 'square', 'plain', 'dotted', 'polka', 'denim', 'leather', 'woollen', 'woolen', 'wool', 'cotton', 'silk', 'linen', 'velvet', 'long', 'short', 'small', 'medium', 'large', 'big', 'new', 'old', 'thick', 'thin', 'warm', 'foldable', 'folding']);
 const BRANDS = new Set(['quechua', 'decathlon', 'uniqlo', 'zara', 'h&m', 'nike', 'adidas', 'puma', 'levis', "levi's", 'forclaz', 'columbia', 'wildcraft', 'mango', 'gap', 'superdry', 'patagonia', 'bata', 'woodland', 'skechers']);
 
 const SIDE = '(?:hand )?side';
 const PLACES = [
-  ['Left side', `left(?: ${SIDE})?`], ['Right side', `right(?: ${SIDE})?`], ['Middle', '(?:middle|centre|center)(?: part| section)?'],
+  ['Left side', `left(?: ${SIDE})?`], ['Right side', `right(?: ${SIDE})?|(?:big|bright|write) hand side`], ['Middle', '(?:middle|centre|center)(?: part| section)?'],
   ['Front pocket', 'front(?: pocket| part)?'], ['Side pocket', 'side pockets?'], ['Pocket', '(?:(?:inner|inside|outer|top|zip|mesh|net) )?(?:pocket|zip)s?'], ['Main part', 'main(?: part| compartment| section| pocket)?'],
 ];
 const PLACE = PLACES.map(([, re]) => re).join('|');
-const OF_BAG = '(?: of (?:the |my |our )?(?:suitcase|bag|case|backpack|trolley|it))?';
+const SO_FAR = '(?:till|until|up ?to) (?:now|here|this point|that point)';
+const OF_BAG = '(?: of (?:the |my |our )?(?:suitcase|bag|case|backpack|trolley|it))?(?:,? where .+)?';
 
 const BAG_NOUN = 'suitcase|trolley(?: bag)?|cabin bag|backpack|rucksack|duffel(?: bag)?|duffle(?: bag)?|handbag|hand bag|tote(?: bag)?';
 const kindOf = (noun) => (/back|ruck/.test(noun) ? 'Backpack' : /cabin/.test(noun) ? 'Cabin bag' : /hand|tote/.test(noun) ? 'Handbag' : 'Suitcase');
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
-const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9&'’-]+/g, ' ').trim().split(' ').filter(Boolean);
+const words = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9&'’-]+/g, ' ').trim().split(' ').filter(Boolean);
 const singular = (w) => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w);
 const head = (s) => { const w = words(s); return w.length ? singular(w[w.length - 1]) : ''; };
 
 /* ---------- whose it is ---------- */
-
-const skeleton = (s) => s.toLowerCase().replace(/[aeiou]/g, '').replace(/(.)\1+/g, '$1');
-function near(a, b) { // the consonants differ by at most one
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0, j = 0, miss = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++miss > 1) return false;
-    if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; }
-  }
-  return miss + (a.length - i) + (b.length - j) <= 1;
-}
 
 /** The traveller a word names, allowing for a name that dictation spelt its own way. '' when it names nobody. */
 export function whoIs(word, people = [], me = '') {
@@ -65,13 +55,7 @@ export function whoIs(word, people = [], me = '') {
   const exact = people.find((p) => p.toLowerCase() === low);
   if (exact) return exact;
   if (!/^[A-Z]/.test(w)) return ''; // only a word written as a name may be a near match
-  return people.find((p) => {
-    const q = p.toLowerCase();
-    if (q[0] !== low[0]) return false;
-    if (wordLike(low, q) >= 0.8) return true;
-    const a = skeleton(low), b = skeleton(q);
-    return low.at(-1) === q.at(-1) && a.length >= 2 && b.length >= 2 && near(a, b);
-  }) || '';
+  return people.find((p) => soundsLike(w, p) || (p[0].toLowerCase() === low[0] && low.length >= 4 && wordLike(low, p.toLowerCase()) >= 0.8)) || '';
 }
 
 /** Takes "for Sam", "of Sam", "Sam's" or "(Sam)" out of a phrase. */
@@ -144,7 +128,7 @@ function splitAnd(text) {
 }
 
 const FILLER = /^(?:hmm+|umm*|uhh*|er|so|ok|okay|and|then|also|now|yes|yeah|well|sorry|oh|next|plus|right then|after that)\b[\s,:-]*(?=\S)/i;
-const LEAD = /^(?:(?:in (?:which|it|this)|where) )?(?:(?:i|we)(?: have|'ve|’ve)? (?:also )?(?:kept|put|packed|got|have|placed|added)|(?:i|we) have|there (?:is|are)|there's|it has|has|contains?|with|kept|put|packed|also)\s+/i;
+const LEAD = /^(?:(?:in (?:which|it|this)|where) )?(?:(?:i|we)(?: have|'ve|’ve)? (?:also )?(?:kept|put|packed|got|have|placed|added)|(?:i|we) have|there (?:is|are)|there's|it has|has|contains?|with|kept|put|packed|also|(?:goes|going|go|went)(?: also)?(?: in(?:to)?(?: it| here| there)?)?)\s+/i;
 const ARTICLE = /^(?:the|some|my|our|her|his)\s+/i;
 
 /* ---------- the whole text ---------- */
@@ -152,12 +136,14 @@ const ARTICLE = /^(?:the|some|my|our|her|his)\s+/i;
 /**
  * Turns text into a list of things and, when one is described, the bag they are in.
  * ctx: { people: [a, b], me, spots: places in the bag it is for (optional) }
- * Returns { bag: { name, kind, color, size, brand } | null, items: [{ item, qty, note, owner, spot }] }.
+ * Returns { bag: { name, kind, color, size, brand } | null, into, items: [{ item, qty, note, owner, spot }] }.
+ * `into` is what was said in "adding to the blue bag": words for a bag that is there already.
  * `owner` and `spot` are '' when nothing was said about them.
  */
 export function readPacking(text, ctx = {}) {
   const items = [];
   let bag = null;
+  let into = '';
   let spot = '';           // from a heading such as "Right side:", for what follows
   let owner = '';          // from a heading such as "Sam:"
   let since = 0;           // where the things not yet given a place begin
@@ -172,6 +158,7 @@ export function readPacking(text, ctx = {}) {
     return allowed.find((s) => /pocket/i.test(hit[0]) && /pocket/i.test(s)) || (/main|middle/i.test(hit[0]) && allowed.find((s) => /main|middle/i.test(s))) || '';
   };
   const last = () => items[items.length - 1];
+  const mineSoFar = (p) => { for (const it of items) it.owner ||= p; owner = ''; };
   const addNote = (it, note) => { const n = cap(note.replace(/\s+/g, ' ').trim()); if (n && !it.note.toLowerCase().includes(n.toLowerCase())) it.note = it.note ? `${it.note}, ${n.toLowerCase() === n || BRANDS.has(n.toLowerCase()) ? n : n[0].toLowerCase() + n.slice(1)}` : n; };
 
   const addThing = (raw) => {
@@ -188,6 +175,9 @@ export function readPacking(text, ctx = {}) {
     const times = t.match(/^(.+?)\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*(?:pcs|pieces|nos))$/i);
     if (times) { qty = Number(times[2] || times[3]); t = times[1].trim(); }
     t = t.replace(ARTICLE, '');
+    // "jacket from Acme company": the maker is a detail.
+    const by = t.match(/^(.{2,}?)\s+(?:from|by) (?:the )?(\S.*?)( company| brand)?$/i);
+    if (by && (by[3] || BRANDS.has(by[2].toLowerCase()))) { t = by[1]; note = [note, by[2]].filter(Boolean).join(', '); }
     const n = t.match(new RegExp(`^(${NUM}|an?)\\s+(?!in\\b)(.+)$`, 'i'));
     if (n) { qty = toNumber(n[1]); t = n[2].replace(/^(?:nos?|pcs|pieces?)(?: of)? /i, ''); }
     // "white trousers for hotel stay": what it is for is a detail, not its name.
@@ -203,12 +193,23 @@ export function readPacking(text, ctx = {}) {
     for (let i = 0; i < 4 && FILLER.test(t); i++) t = t.replace(FILLER, '').trim();
     if (!t || /^(?:hmm+|umm*|uhh*|er|so|ok|okay|and|then|also|now|yes|yeah|no|well|sorry|oh|next|plus|that's all|that is all|that's it|done)$/i.test(t)) return;
     let m;
-    // "This is all on the right hand side": the place of everything said since the last time a place was given.
-    if ((m = t.match(new RegExp(`^(?:all (?:of )?)?(?:this|that|these|those|they|it|everything)(?:'s| is| are| was| were| goes| go)?(?: all| both)?(?: kept)? (?:on|in|at) (?:the )?(${PLACE})${OF_BAG}$`, 'i'))) && placeOf(m[1])) {
+    // "This is all on the right hand side", "till now everything on the left", "kept in the middle":
+    // the place of everything said since the last time a place was given.
+    if ((m = t.match(new RegExp(`^(?:${SO_FAR},? )?(?:(?:all (?:of )?)?(?:this|that|these|those|they|it|everything)(?:'s| is| are| was| were| goes| go)?(?: all| both)?(?: kept| packed)?|(?:all |both )?(?:kept|packed|placed))(?: ${SO_FAR})? (?:on|in|at) (?:the )?(${PLACE})${OF_BAG}$`, 'i'))) && placeOf(m[1])) {
       const p = placeOf(m[1]);
       for (let i = since; i < items.length; i++) if (!items[i].set) { items[i].spot = p; items[i].set = true; }
       since = items.length;
       return;
+    }
+    // "I'm still talking about Sam till this point", "everything till now is Sam's": everything said so far that has no owner.
+    // Without "till now" it is about what comes next.
+    if ((m = t.match(new RegExp(`^(?:(?:i'm|i am|we're|we are) )?(?:still |just |only )?(?:talking|speaking) (?:about|of) ([A-Za-z]+?)(?:'s)?(?: things| stuff| clothes)?(,? ${SO_FAR})?$`, 'i')))) {
+      const p = whoIs(m[1], people, c.me);
+      if (p) { if (m[2]) mineSoFar(p); else owner = p; return; }
+    }
+    if ((m = t.match(new RegExp(`^(${SO_FAR},? )?(?:all (?:of )?(?:this|it|these)|everything)(,? ${SO_FAR})?(?:'s| is| are)?( for| of| belongs to)? ([A-Za-z]+?)('s)?(,? ${SO_FAR})?$`, 'i'))) && (m[3] || m[5])) {
+      const p = whoIs(m[4], people, c.me);
+      if (p) { mineSoFar(p); return; }
     }
     // "Scratch that"
     if (/^(?:scratch|cancel|delete|remove|forget|ignore|undo|not) (?:that|it|this|the last(?: one)?|last(?: one)?)$/i.test(t)) { items.pop(); since = Math.min(since, items.length); return; }
@@ -226,6 +227,9 @@ export function readPacking(text, ctx = {}) {
         return;
       }
     }
+    // "From Acme company", "the square ones which I bought last week": more about the thing just said.
+    if (last() && (m = t.match(/^(?:from|by) (?:the )?(\S.*?)( company| brand)?$/i)) && (m[2] || BRANDS.has(m[1].toLowerCase()))) { addNote(last(), m[1]); return; }
+    if (last() && /^(?:(?:the|that|those|these) (?:\S+ ){0,4}ones?\b|which (?:i|we|is|are|was)\b)/i.test(t)) { addNote(last(), t.replace(/^(?:the|that|those|these) /i, '')); return; }
     // Only describing words, or only a brand: about the thing just said.
     const w = words(t);
     if (last() && w.length && w.length <= 4 && (w.every((x) => DESCRIBING.has(x)) || BRANDS.has(t.toLowerCase()))) {
@@ -243,6 +247,9 @@ export function readPacking(text, ctx = {}) {
         const name = q ? q[2] : plain;
         // "Two red scarves. One scarf.": the same thing again with nothing new but the number, so it is a correction.
         if (q && words(name).length === 1 && words(prev.item).length > 1 && head(name) === head(prev.item)) { prev.qty = toNumber(q[1]); fixPlural(prev); continue; }
+        // "Brown coat, knee length brown coat": the same thing with its length.
+        const long = name.match(/^((?:till|until|up ?to) (?:the )?\w+|\w+[- ]length)\s+(.+)$/i);
+        if (long && words(long[2]).join(' ') === words(prev.item).join(' ')) { addNote(prev, long[1]); continue; }
         // "Jacket. Denim jacket.": the same thing, said again in more detail.
         if (words(prev.item).length === 1 && words(name).length > 1 && head(name) === head(prev.item) && !prev.note && items.length === prev.said) { const keep = items.pop(); addThing(piece); const now = last(); if (now) { now.owner ||= keep.owner; if (!now.set) { now.spot = keep.spot; now.set = keep.set; } now.said = items.length; } continue; }
       }
@@ -252,7 +259,7 @@ export function readPacking(text, ctx = {}) {
     }
   };
 
-  for (const rawLine of String(text || '').replace(/\r/g, '').split('\n')) {
+  for (const rawLine of fixNames(text, people).replace(/\r/g, '').split('\n')) {
     let line = rawLine.replace(/^\s*(?:[-*•◦▪–]|\d{1,2}[.)](?=\s))\s*/, '').trim();
     if (!line) continue;
     // A heading: "Right side:", "Middle", "On the left:", "Sam:"
@@ -272,7 +279,10 @@ export function readPacking(text, ctx = {}) {
     if (!items.length && !bag && colon) { bag = readBag(colon[1]); line = colon[2].trim(); if (!line) continue; }
     else if (!items.length && !bag && !/[.]\s/.test(line) && new RegExp(`^[A-Za-z0-9&'’ -]*\\b(?:${BAG_NOUN})\\b`, 'i').test(line) && !/\b(?:kept|put|packed|contains?|has)\b/i.test(line)) { bag = readBag(line); continue; }
 
-    for (const part of clauses(line)) {
+    for (let part of clauses(line)) {
+      // "Adding to the blue bag, also goes in one shirt"
+      const to = !items.length && !bag && !into && part.match(new RegExp(`^(?:(?:so|ok|okay|now|also|and|i'm|i am|we're|we are) )*(?:add|adding|put|putting)(?: (?:this|these|it|more|some more|a few more|things|something))? (?:to|in|into) (?:the |my |our )?(.{2,40}?) (?:bag|case|${BAG_NOUN})\\b[:\\s]*(.*)$`, 'i'));
+      if (to) { into = to[1].trim(); part = to[2].trim(); if (!part) continue; }
       const isBag = !items.length && new RegExp(`\\b(?:${BAG_NOUN})\\b`, 'i').test(part);
       if (isBag) {
         // "One large blue suitcase in which I have kept the jacket"
@@ -289,7 +299,7 @@ export function readPacking(text, ctx = {}) {
       clause(part);
     }
   }
-  return { bag, items: items.map(({ item, qty, note, owner: o, spot: s }) => ({ item, qty, note, owner: o, spot: s })) };
+  return { bag, into, items: items.map(({ item, qty, note, owner: o, spot: s }) => ({ item, qty, note, owner: o, spot: s })) };
 }
 
 /** After "make it one", "Red shirts" reads better as "Red shirt". */
@@ -300,5 +310,52 @@ function fixPlural(it) {
   if (/[^s]s$/.test(end) && !/^(?:pants|jeans|shorts|trousers|leggings|tights|stockings|socks|gloves|shoes|boots|glasses|sunglasses|pyjamas|slippers|sandals|earrings|scissors)$/i.test(end)) { w[w.length - 1] = end.slice(0, -1); it.item = w.join(' '); }
 }
 
-/** Two entries are the same thing in the same bag when their words, detail and owner match. */
-export const sameThing = (a, b) => ['item', 'note'].every((k) => words(a[k] || '').join(' ') === words(b[k] || '').join(' ')) && (a.owner || 'Both') === (b.owner || 'Both');
+/* ---------- what is in the bag already ---------- */
+
+const nameKey = (it) => words(it.item).map(singular).join(' ');
+const noteWords = (it) => words(it.note).filter((w) => !/^(?:for|the|a|an|our|my|and|in|from|by)$/.test(w));
+const ownerOf = (it) => (it.owner && it.owner !== 'Both' ? it.owner : '');
+/** Two details can be about one thing when either is empty or they share a word. */
+const notesAgree = (a, b) => { const x = noteWords(a), y = noteWords(b); return !x.length || !y.length || x.some((w) => y.includes(w)); };
+const ownersAgree = (a, b) => !ownerOf(a) || !ownerOf(b) || ownerOf(a) === ownerOf(b);
+
+/**
+ * Compares a list with what is in the bag, so the same list can be pasted again with more in it.
+ * Each thing comes back with `status`: 'new', 'same', or 'changed' when the text knows more or puts it somewhere else.
+ * For the last two `was` is the item in the bag, and `fields` is what to change in it. Nothing said means nothing changed.
+ */
+export function matchUp(items, there = []) {
+  const free = new Set(there);
+  const found = new Map();
+  const tests = [
+    (a, b) => ownerOf(a) === ownerOf(b) && noteWords(a).join(' ') === noteWords(b).join(' '),
+    (a, b) => ownersAgree(a, b) && notesAgree(a, b),
+  ];
+  for (const ok of tests) {
+    for (const it of items) {
+      if (found.has(it)) continue;
+      const same = [...free].filter((b) => nameKey(b) === nameKey(it) && ok(it, b));
+      const hit = same.find((b) => it.spot && b.spot === it.spot) || same[0];
+      if (hit) { found.set(it, hit); free.delete(hit); }
+    }
+  }
+  return items.map((it) => {
+    const was = found.get(it);
+    if (!was) return { ...it, status: 'new' };
+    const fields = {};
+    if (ownerOf(it) && ownerOf(it) !== ownerOf(was)) fields.owner = it.owner;
+    if (it.spot && it.spot !== (was.spot || '')) fields.spot = it.spot;
+    if (it.note && !was.note) fields.note = it.note;
+    if (it.qty > 1 && it.qty !== (Number(was.qty) || 1)) fields.qty = it.qty;
+    return { ...it, status: Object.keys(fields).length ? 'changed' : 'same', was, fields };
+  });
+}
+
+/** Which of these bags the words mean: its name, brand, colour or kind, allowing for a letter or so out. */
+export function bagNamed(said, bags = []) {
+  const want = words(said).filter((w) => !/^(?:the|my|our|big|small|medium|large)$/.test(w));
+  if (!want.length) return null;
+  const score = (b) => { const has = words([b.name, b.brand, b.kind, b.color].filter(Boolean).join(' ')); return want.filter((w) => has.some((x) => x === w || (w.length >= 4 && wordLike(w, x) >= 0.8))).length; };
+  const ranked = bags.map((b) => [score(b), b]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]);
+  return ranked.length && (ranked.length === 1 || ranked[0][0] > ranked[1][0]) ? ranked[0][1] : null;
+}

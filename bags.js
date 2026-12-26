@@ -6,7 +6,7 @@ import { h, icon, toast, reducedMotion } from './util.js';
 import { S, people, personIndex, isDone, packing, liveBags, putBag, packItems, rerender, onMount } from './store.js';
 import { btn, field, group, chipRow, segmented, bar, avatar, iconChip, pill, openSheet, askConfirm, fitToKeyboard } from './ui.js';
 import { checkRow } from './parts.js';
-import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, readPacking, sameThing } from './packtext.js';
+import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, readPacking, matchUp, bagNamed } from './packtext.js';
 
 const plural = (n, word = 'thing') => `${n} ${word}${n === 1 ? '' : 's'}`;
 const tint = (bag) => ({ '--bag': `var(--bag-${BAG_COLORS.includes(bag?.color) ? bag.color : 'grey'})` });
@@ -199,9 +199,10 @@ const EXAMPLE = 'Large blue suitcase\nLeft side: 3 shirts, jeans\nRight side: bo
 const TIPS = [
   ['One thing at a time.', 'A full stop, a comma or a new line starts the next one.'],
   ['Where it is', 'Start with "Right side:", or finish with "this is all in the middle".'],
-  ['Whose it is', 'Add "for" and a name. "Both for" and a name covers the last two things.'],
+  ['Whose it is', 'Add "for" and a name. "Both for" and a name covers the last two things, and "all of this is for" and a name covers everything so far.'],
   ['How many', '"3 shirts" or "socks x4".'],
   ['Changed your mind?', 'Say "scratch that", or "make it one".'],
+  ['Have a longer list now?', 'Paste all of it. What is in the bag already is updated, not added twice.'],
 ];
 
 /** `bag`: put everything in this one. Without it, the bag is taken from the text or picked here. */
@@ -219,11 +220,11 @@ export function packSheet(bag = null, { text = '' } = {}) {
   const sum = h('div', { class: 'day-sum' });
 
   /** The bag this goes into: one that exists, or a new one made from the text. */
-  function target(said) {
-    const named = said && (bags.find((b) => b.name.toLowerCase() === said.name.toLowerCase()) || bags.find((b) => said.color && b.color === said.color && b.kind === said.kind));
+  function target(said, into) {
+    const named = (into && bagNamed(into, bags)) || said && (bags.find((b) => b.name.toLowerCase() === said.name.toLowerCase()) || bags.find((b) => said.color && b.color === said.color && b.kind === said.kind));
     if (choice && choice !== 'new') return { bag: bags.find((b) => b.id === choice), isNew: false };
     if (!choice && named) return { bag: named, isNew: false };
-    if (!choice && !said && bags.length) return { bag: bags[0], isNew: false };
+    if (!choice && !said && !into && bags.length) return { bag: bags[0], isNew: false };
     const d = said || { name: 'Suitcase', kind: 'Suitcase', color: '', size: '', brand: '' };
     return { bag: { id: '', ...d, color: d.color || 'grey', owner: 'Both' }, isNew: true };
   }
@@ -231,11 +232,12 @@ export function packSheet(bag = null, { text = '' } = {}) {
   function read() {
     const ctx = { people: p, me: S.settings.me };
     const first = readPacking(area.value, ctx);
-    const to = target(first.bag);
+    const to = target(first.bag, bags.length ? first.into : '');
     const { items } = readPacking(area.value, { ...ctx, spots: spotsOf(to.bag.kind) });
     const there = to.isNew ? [] : packing().bags.find((b) => b.bag.id === to.bag.id)?.items || [];
-    const rows = items.map((i) => ({ ...i, twice: there.some((x) => sameThing(x, i)) }));
-    return { ...to, rows, fresh: rows.filter((r) => !r.twice) };
+    // A thing that is there already is listed where it is, with whose it is, when the text does not say.
+    const rows = matchUp(items, there).map((r) => (r.was ? { ...r, spot: r.spot || r.was.spot || '', owner: r.owner || (r.was.owner === 'Both' ? '' : r.was.owner) } : r));
+    return { ...to, rows, fresh: rows.filter((r) => r.status === 'new'), changed: rows.filter((r) => r.status === 'changed'), mixed: rows.some((r) => r.status !== 'new') };
   }
 
   function draw() {
@@ -244,36 +246,41 @@ export function packSheet(bag = null, { text = '' } = {}) {
       const on = r.isNew ? id === 'new' : id === r.bag.id;
       return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { choice = id; draw(); } }, b ? h('i', { class: 'bag-dot', style: tint(b), 'aria-hidden': 'true' }) : icon('plus', 14), label);
     }));
-    const row = (i) => h('li', { class: 'pk-row' + (i.twice ? ' twice' : '') },
-      h('span', { class: 'grow' }, h('span', { class: 'dp-title' }, i.item, i.qty > 1 ? h('span', { class: 'check-qty' }, `× ${i.qty}`) : null), i.note ? h('span', { class: 'check-note' }, i.note) : null),
-      i.twice ? pill('Already in it') : null,
+    /** What the text changes about a thing that is in the bag already. */
+    const change = (i) => [i.fields.owner ? `Now ${i.fields.owner}’s` : '', i.fields.spot ? `moves to the ${i.fields.spot.toLowerCase()}` : '', i.fields.qty ? `now ${i.fields.qty} of them` : '', i.fields.note ? 'detail added' : ''].filter(Boolean).map((t, n) => (n ? t : t[0].toUpperCase() + t.slice(1))).join(', ');
+    const row = (i) => h('li', { class: 'pk-row' + (i.status === 'same' ? ' twice' : '') },
+      h('span', { class: 'grow' }, h('span', { class: 'dp-title' }, i.item, i.qty > 1 ? h('span', { class: 'check-qty' }, `× ${i.qty}`) : null), i.note ? h('span', { class: 'check-note' }, i.note) : null, i.status === 'changed' ? h('span', { class: 'pk-change' }, change(i)) : null),
+      i.status === 'same' ? pill('Already in it') : i.status === 'changed' ? pill('Update', 'warn') : r.mixed ? pill('New', 'good') : null,
       i.owner ? avatar(i.owner, personIndex(i.owner), 'xs') : null);
     preview.replaceChildren(...[
       h('div', { class: 'pk-bag', style: tint(r.bag) }, bagArt(r.bag, 34), h('span', { class: 'grow' }, h('span', { class: 'row-title' }, r.bag.name), h('span', { class: 'row-sub' }, [r.isNew ? 'New bag' : null, details(r.bag)].filter(Boolean).join(' · '))), h('span', { class: 'count' }, r.rows.length ? plural(r.rows.length) : '')),
       ...(r.rows.length ? byPlace(r.rows, r.bag.kind).map(([where, list]) => h('div', { class: 'bag-place' }, h('div', { class: 'group-label' }, `${where || 'Place not set'} · ${list.length}`), h('ul', { class: 'pk' }, list.map(row))))
         : [h('p', { class: 'muted small' }, 'What you say appears here as a list, sorted by where it is.')]),
     ]);
-    const twice = r.rows.length - r.fresh.length;
-    sum.textContent = r.fresh.length ? `${plural(r.fresh.length)}${twice ? `, ${twice} already in it` : ''}` : twice ? 'All of it is in there already' : 'Nothing yet';
-    sum.classList.toggle('on', r.fresh.length > 0);
+    const [n, c] = [r.fresh.length, r.changed.length];
+    sum.textContent = r.mixed ? (n || c ? [n ? `${n} new` : '', c ? `${c} to update` : ''].filter(Boolean).join(', ') : 'All of it is in there already') : n ? plural(n) : 'Nothing yet';
+    sum.classList.toggle('on', n + c > 0);
+    addBtn.lastChild.textContent = c ? 'Update the bag' : 'Add to the bag';
     return r;
   }
 
   const save = async () => {
     clearTimeout(timer);
     const r = draw();
-    if (!r.fresh.length && !(r.isNew && area.value.trim())) { toast(r.rows.length ? 'All of it is in there already' : 'Say what is in the bag first'); return; }
+    if (!r.fresh.length && !r.changed.length && !(r.isNew && area.value.trim())) { toast(r.rows.length ? 'All of it is in there already' : 'Say what is in the bag first'); return; }
     const to = r.isNew ? { ...r.bag, id: M.uid(), created: Date.now(), at: Date.now() } : r.bag;
-    const undo = await packItems(to, r.fresh.map(({ twice, ...i }) => i), { packed, isNew: r.isNew });
+    const undo = await packItems(to, r.fresh, { packed, isNew: r.isNew, changes: r.changed.map(({ was, fields }) => ({ was, fields })) });
     S.packed = packed;
     S.bagOpen[to.id] = true;
     S.bagSpot[to.id] = '';
     S.listTab = 'Packing';
     s.close();
     rerender();
-    toast(`${r.fresh.length ? plural(r.fresh.length) + ' added to' : 'Added'} ${to.name}`, { label: 'Undo', run: async () => { await undo(); rerender(); } });
+    const did = [r.fresh.length ? `${plural(r.fresh.length)} added` : '', r.changed.length ? `${r.changed.length} updated` : ''].filter(Boolean).join(', ');
+    toast(did ? `${did} ${r.changed.length ? 'in' : 'to'} ${to.name}` : `Added ${to.name}`, { label: 'Undo', run: async () => { await undo(); rerender(); } });
   };
 
+  const addBtn = btn('Add to the bag', save, 'primary', 'check');
   const tips = h('div', { class: 'day-tips', hidden: true }, TIPS.map(([lead, t]) => h('p', null, h('strong', null, lead), ' ' + t)));
   const tipsBtn = h('button', { type: 'button', class: 'link', 'aria-expanded': 'false', onclick: () => { tips.hidden = !tips.hidden; tipsBtn.setAttribute('aria-expanded', String(!tips.hidden)); tipsBtn.textContent = tips.hidden ? 'Tips' : 'Hide tips'; } }, 'Tips');
   const grow = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; };
@@ -286,7 +293,7 @@ export function packSheet(bag = null, { text = '' } = {}) {
     segmented([['yes', 'Already packed'], ['no', 'Still to pack']], packed ? 'yes' : 'no', (v) => { packed = v === 'yes'; }),
     preview,
   ].filter(Boolean), {
-    footer: [h('div', { class: 'day-foot' }, sum, btn('Add to the bag', save, 'primary', 'check'))],
+    footer: [h('div', { class: 'day-foot' }, sum, addBtn)],
     canClose: async () => !area.value.trim() || area.value === text || askConfirm('Leave without adding?', 'What you wrote will be lost.', 'Leave', true),
     onClose: () => { clearTimeout(timer); unfit(); },
   });

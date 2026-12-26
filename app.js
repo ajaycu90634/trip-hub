@@ -1,7 +1,8 @@
 // Trip Hub: start-up, the floating tab bar, and drawing whichever screen is showing.
 // Testing switches in the address: ?nosw runs without the offline copy, ?still turns animations off.
 import { h, icon, reducedMotion } from './util.js';
-import { S, APP_VERSION, load, setRenderer, setNavigator, runMounts, refreshStorage, people, personIndex, fileCounts } from './store.js';
+import { fixNames } from './names.js';
+import { S, APP_VERSION, load, tidyNames, setRenderer, setNavigator, runMounts, refreshStorage, people, personIndex, fileCounts } from './store.js';
 import { avatar, iconChip, openSheet } from './ui.js';
 import { viewToday, viewPlan, viewLists } from './views.js';
 import { viewDocs, viewMoney, viewSettings } from './views2.js';
@@ -120,6 +121,7 @@ async function boot() {
   setNavigator(go);
   try {
     await load();
+    await tidyNames();
   } catch (err) {
     $('#view').replaceChildren(h('section', { class: 'card' }, h('h2', null, 'Storage is not available'),
       h('p', null, 'Trip Hub could not open its storage on this phone. If you are in Private Browsing, switch it off and reopen the app.'),
@@ -138,6 +140,18 @@ async function boot() {
   });
   startSync();
 }
+
+// Dictation can misspell a traveller's name. The box itself is put right when you leave it, never while the
+// microphone may still be on. What is read from it, and what is saved, is right from the start.
+document.addEventListener('focusout', (e) => {
+  const el = e.target;
+  const text = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type === 'text');
+  if (!text || !el.classList.contains('input') || el.classList.contains('mono') || el.getAttribute('autocapitalize') === 'words') return;
+  const next = fixNames(el.value, people());
+  if (next === el.value) return;
+  el.value = next;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
 // Coming back to the app refreshes "Now" and "Next", unless a form or document is open.

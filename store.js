@@ -5,8 +5,9 @@ import * as M from './model.js';
 import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 import { dayRecords } from './daytext.js';
+import { fixRecord } from './names.js';
 
-export const APP_VERSION = '2.9';
+export const APP_VERSION = '3.0';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -158,6 +159,29 @@ export async function load() {
   S.bags = bags;
 }
 
+/** A record as it is saved: a traveller's name that dictation misspelt is put right. */
+const written = (kind, rec) => fixRecord(kind, rec, people());
+
+/**
+ * Puts right the names in what is already saved, or has just come from the other phone. The time of the change
+ * moves by a hair and not to now, so both phones end up with the same record and a later edit still wins.
+ */
+export async function tidyNames() {
+  const tidy = async (kind, list, apply) => {
+    const changed = [];
+    const next = list.map((r) => { const f = written(kind, r); if (f === r) return r; const rec = { ...f, at: (Number(r.at) || 0) + 1 }; changed.push(rec); return rec; });
+    if (!changed.length) return 0;
+    apply(next);
+    await DB.putMany(kind, changed);
+    return changed.length;
+  };
+  return await tidy('items', S.items, (r) => { S.items = r; })
+    + await tidy('expenses', S.expenses, (r) => { S.expenses = r; })
+    + await tidy('cash', S.cash, (r) => { S.cash = r; })
+    + await tidy('plan', [...S.plan.values()], (r) => { S.plan = new Map(r.map((e) => [e.id, e])); })
+    + await tidy('bookings', [...S.edits.values()], (r) => { S.edits = new Map(r.map((e) => [e.id, e])); });
+}
+
 export async function saveSettings() { await DB.kvSet('settings', S.settings); }
 
 export async function toggleCheck(id, done) {
@@ -168,7 +192,7 @@ export async function toggleCheck(id, done) {
 }
 
 export async function addItem(list, date, text, owner, more = {}) {
-  const rec = M.itemRecord({ ...more, id: '', list, date, item: text, owner });
+  const rec = written('items', M.itemRecord({ ...more, id: '', list, date, item: text, owner }));
   S.items.push(rec);
   await DB.put('items', rec);
   touch();
@@ -177,24 +201,33 @@ export async function addItem(list, date, text, owner, more = {}) {
 
 /**
  * Puts several things in a bag at once; `packed` ticks them too. `bag` is saved first when it is new.
+ * `changes`: things already in it that are now known better, as [{ was: item, fields }]. Their ticks stay.
  * Returns a function that takes it all back.
  */
-export async function packItems(bag, list, { packed = true, isNew = false } = {}) {
+export async function packItems(bag, list, { packed = true, isNew = false, changes = [] } = {}) {
   const now = Date.now();
+  const again = (it, fields, at) => written('items', M.itemRecord({ ...it, ...fields, id: it.id, created: it.created || it.at }, at));
+  const swap = async (recs) => {
+    const by = new Map(recs.map((r) => [r.id, r]));
+    S.items = S.items.filter((i) => !by.has(i.id)).concat(recs);
+    await DB.putMany('items', recs);
+  };
   if (isNew) await putBag(bag);
   // One millisecond apart, so they stay in the order they were said.
-  const recs = list.map((i, n) => M.itemRecord({ ...i, id: '', list: 'Packing', date: '', bag: bag.id, created: now + n }, now));
+  const recs = list.map((i, n) => M.itemRecord({ ...i, id: '', list: 'Packing', date: '', bag: bag.id, created: now + n }, now)).map((r) => written('items', r));
   const ticks = packed ? recs.map((r) => ({ id: r.id, done: true, at: now })) : [];
   S.items.push(...recs);
   for (const t of ticks) S.checks.set(t.id, t);
-  await DB.putMany('items', recs);
+  if (recs.length) await DB.putMany('items', recs);
   if (ticks.length) await DB.putMany('checks', ticks);
+  if (changes.length) await swap(changes.map((c) => again(c.was, c.fields, now)));
   touch();
   return async () => {
     const gone = recs.map((r) => ({ ...r, deleted: true, at: Date.now() }));
     const ids = new Set(gone.map((r) => r.id));
     S.items = S.items.filter((i) => !ids.has(i.id)).concat(gone);
-    await DB.putMany('items', gone);
+    if (gone.length) await DB.putMany('items', gone);
+    if (changes.length) await swap(changes.map((c) => again(c.was, {}, Date.now())));
     if (isNew) await putBag({ ...bag, deleted: true, at: Date.now() });
     touch();
   };
@@ -210,7 +243,7 @@ export async function putBag(rec) {
 
 /** Saves a change to a checklist item. An item from the trip file keeps its id, so the change replaces it. */
 export async function saveItem(it, fields) {
-  const rec = M.itemRecord({ ...fields, id: it.id, created: it.created || it.at });
+  const rec = written('items', M.itemRecord({ ...fields, id: it.id, created: it.created || it.at }));
   const i = S.items.findIndex((x) => x.id === rec.id);
   if (i >= 0) S.items[i] = rec; else S.items.push(rec);
   await DB.put('items', rec);
@@ -245,7 +278,8 @@ export async function updateTrip(change) {
   touch();
 }
 
-export async function putExpense(rec) {
+export async function putExpense(entry) {
+  const rec = written('expenses', entry);
   const i = S.expenses.findIndex((e) => e.id === rec.id);
   if (i >= 0) S.expenses[i] = rec; else S.expenses.push(rec);
   await DB.put('expenses', rec);
@@ -253,14 +287,16 @@ export async function putExpense(rec) {
 }
 
 /** Adds or changes a cash entry: cash added, or a correction after counting it. */
-export async function putCash(rec) {
+export async function putCash(entry) {
+  const rec = written('cash', entry);
   const i = S.cash.findIndex((c) => c.id === rec.id);
   if (i >= 0) S.cash[i] = rec; else S.cash.push(rec);
   await DB.put('cash', rec);
   touch();
 }
 
-export async function putBookingEdit(rec) {
+export async function putBookingEdit(edit) {
+  const rec = written('bookings', edit);
   S.edits.set(rec.id, rec);
   await DB.put('bookings', rec);
   touch();
@@ -268,11 +304,11 @@ export async function putBookingEdit(rec) {
 
 /** Adds a plan entry, or saves a change to one. An entry from the trip file keeps its id, so the change replaces it. */
 export async function savePlanEntry(entry) {
-  const rec = {
+  const rec = written('plan', {
     id: entry.id || M.uid(), date: entry.date, time: entry.time || '', title: String(entry.title || '').trim(),
     details: String(entry.details || '').trim(), type: entry.type || 'Other', cost: Number(entry.cost) || 0,
     created: entry.created || Date.now(), at: Date.now(),
-  };
+  });
   // A day that was written out in full keeps its order: this entry stays in its place.
   if (Number.isFinite(entry.seq)) rec.seq = entry.seq;
   if (!rec.time && entry.slot) rec.slot = entry.slot;
@@ -288,7 +324,7 @@ export async function savePlanEntry(entry) {
  */
 export async function saveDayPlan(date, plan) {
   const before = new Map(planFor(date).map((e) => [e.id, e]));
-  const recs = dayRecords(date, plan, S.trip?.itinerary, [...S.plan.values()]);
+  const recs = dayRecords(date, plan, S.trip?.itinerary, [...S.plan.values()]).map((r) => written('plan', r));
   if (!recs.length) return null;
   for (const r of recs) S.plan.set(r.id, r);
   await DB.putMany('plan', recs);

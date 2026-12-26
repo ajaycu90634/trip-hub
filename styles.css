@@ -703,4 +703,5 @@ textarea.pack-text { min-height: 132px; }
 .pk-row + .pk-row { border-top: 1px solid var(--line); }
 .pk-row .dp-title, .pk-row .check-note { display: block; }
 .pk-row.twice .dp-title { color: var(--ink-3); }
+.pk-change { display: block; margin-top: 1px; font-size: .8rem; font-weight: 500; color: var(--ink-2); }
 [data-still] .bag-body, [data-still] .check.found { animation: none; }

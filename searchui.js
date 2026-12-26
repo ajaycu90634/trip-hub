@@ -5,6 +5,7 @@ import { S, liveExpenses, liveDocs, bookings, planAll, allItems, isPlanDone, isD
 import { iconChip, openSheet } from './ui.js';
 import { buildIndex, runSearch, queryTokens } from './search.js';
 import { categoryIcon, bookingIcon } from './parts.js';
+import { fixNames } from './names.js';
 import { expenseSheet, settleSheet } from './expenses.js';
 import { bookingSheet, openDoc, statusPill } from './documents.js';
 import { planSheet } from './planner.js';
@@ -100,7 +101,7 @@ export function searchSheet(initial = '') {
   }
 
   function draw() {
-    const q = input.value;
+    const q = fixNames(input.value, people());
     const tokens = queryTokens(q);
     clear.hidden = !q;
     const all = tokens.length ? runSearch(index, q) : [];
