@@ -6,7 +6,7 @@ import { h, icon, toast, reducedMotion } from './util.js';
 import { S, people, personIndex, isDone, packing, liveBags, putBag, packItems, rerender, onMount } from './store.js';
 import { btn, field, group, chipRow, segmented, bar, avatar, iconChip, pill, openSheet, askConfirm, fitToKeyboard } from './ui.js';
 import { checkRow } from './parts.js';
-import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, readPacking, matchUp, bagNamed } from './packtext.js';
+import { BAG_KINDS, BAG_SIZES, BAG_COLORS, spotsOf, spotLabel, inPlace, readPacking, matchUp, bagNamed } from './packtext.js';
 
 const plural = (n, word = 'thing') => `${n} ${word}${n === 1 ? '' : 's'}`;
 const tint = (bag) => ({ '--bag': `var(--bag-${BAG_COLORS.includes(bag?.color) ? bag.color : 'grey'})` });
@@ -43,17 +43,27 @@ export function bagArt(bag, size = 46) {
 function openCase(bag, items) {
   const kind = BAG_KINDS[bag.kind] || BAG_KINDS.Suitcase;
   const picked = S.bagSpot[bag.id] || '';
-  const zone = (spot, wide) => {
+  const pick = (spot) => { S.bagSpot[bag.id] = picked === spot ? '' : spot; rerender(); };
+  const zone = (spot, look = '', extra = null) => {
     const here = items.filter((i) => i.spot === spot);
     const done = here.filter((i) => isDone(i.id)).length;
-    return h('button', { type: 'button', class: 'zone' + (wide ? ' wide' : ''), 'aria-pressed': String(picked === spot), 'aria-label': `${spot}: ${plural(here.length)}, ${done} packed`,
-      onclick: () => { S.bagSpot[bag.id] = picked === spot ? '' : spot; rerender(); } },
-    h('span', { class: 'zone-name' }, spot), h('span', { class: 'zone-n' + (here.length ? '' : ' none') }, here.length ? String(here.length) : 'Empty'),
+    return h('button', { type: 'button', class: ('zone ' + look).trim(), 'aria-pressed': String(picked === spot), 'aria-label': `${spotLabel(bag.kind, spot)}: ${plural(here.length)}, ${done} packed`,
+      onclick: () => pick(spot) }, extra,
+    h('span', { class: 'zone-name' }, kind.big?.includes(spot) ? spot.replace(' side', '') : spot), h('span', { class: 'zone-n' + (here.length ? '' : ' none') }, here.length ? String(here.length) : 'Empty'),
     here.length ? h('span', { class: 'zone-dots', 'aria-hidden': 'true' }, here.slice(0, 15).map((i) => h('i', { class: isDone(i.id) ? 'on' : '' }))) : null);
   };
-  const extra = kind.extra.filter((s) => items.some((i) => i.spot === s) || picked === s);
+  const extra = kind.extra.filter((s) => s !== 'Handle side' && (items.some((i) => i.spot === s) || picked === s));
+  // A suitcase: the small half with the zip and the maker's name on top, the big half with the handle below it.
+  if (kind.big) {
+    const n = items.filter((i) => inPlace(bag.kind, i.spot, 'Handle side')).length;
+    return h('div', { class: 'case halves', role: 'group', 'aria-label': `Places in the ${bag.name}`, style: { '--zones': String(kind.big.length) } },
+      zone('Top side', 'lid', bag.brand ? h('span', { class: 'logo', 'aria-hidden': 'true' }, bag.brand) : null),
+      h('div', { class: 'base' },
+        h('button', { type: 'button', class: 'base-name', 'aria-pressed': String(picked === 'Handle side'), 'aria-label': `All of the handle side: ${plural(n)}`, onclick: () => pick('Handle side') }, h('span', { class: 'zone-name' }, 'Handle side'), h('span', { class: 'base-n' }, String(n))),
+        kind.big.map((s) => zone(s)), extra.map((s) => zone(s, 'wide'))));
+  }
   return h('div', { class: 'case ' + noun(bag.kind).replace(' ', '-'), role: 'group', 'aria-label': `Places in the ${bag.name}`, style: { '--zones': String(kind.spots.length) } },
-    kind.spots.map((s) => zone(s)), extra.map((s) => zone(s, true)));
+    kind.spots.map((s) => zone(s)), extra.map((s) => zone(s, 'wide')));
 }
 
 /* ---------- the cards on the packing list ---------- */
@@ -67,7 +77,8 @@ function byPlace(items, kind) {
 
 /** One line to put something else in, read the same way as the big box: "3 shirts for Sam". */
 function quickAdd(bag, spot) {
-  const input = h('input', { class: 'input', placeholder: spot ? `Add to the ${spot.toLowerCase()}` : 'Add something, like 3 shirts', 'aria-label': `Add to ${bag.name}`, enterkeyhint: 'done', autocomplete: 'off', 'data-adder': bag.id });
+  const where = spotLabel(bag.kind, spot).toLowerCase();
+  const input = h('input', { class: 'input', placeholder: spot ? `Add to the ${where}` : 'Add something, like 3 shirts', 'aria-label': `Add to ${bag.name}`, enterkeyhint: 'done', autocomplete: 'off', 'data-adder': bag.id });
   const add = async () => {
     const { items } = readPacking(input.value, { people: people(), me: S.settings.me, spots: spotsOf(bag.kind) });
     if (!items.length) { input.focus(); return; }
@@ -86,7 +97,7 @@ function bagCard({ bag, items }, alone) {
   const done = items.filter((i) => isDone(i.id)).length;
   const all = items.length > 0 && done === items.length;
   const spot = open ? S.bagSpot[bag.id] || '' : '';
-  const seen = items.filter((i) => (!spot || i.spot === spot) && !(S.hideDone && isDone(i.id)));
+  const seen = items.filter((i) => inPlace(bag.kind, i.spot, spot) && !(S.hideDone && isDone(i.id)));
   const own = people().includes(bag.owner) ? avatar(bag.owner, personIndex(bag.owner), 'xs') : null;
   const toggle = () => { S.bagOpen[bag.id] = !open; opening = open ? '' : bag.id; rerender(); opening = ''; };
   const places = byPlace(seen, bag.kind);
@@ -104,9 +115,9 @@ function bagCard({ bag, items }, alone) {
     !open ? null : h('div', { class: 'bag-body' + (opening === bag.id ? ' opening' : '') },
       openCase(bag, items),
       places.length ? places.map(([where, list]) => h('div', { class: 'bag-place' },
-        h('div', { class: 'group-label' }, `${where || 'Place not set'} · ${list.length}`),
+        h('div', { class: 'group-label' }, `${spotLabel(bag.kind, where) || 'Place not set'} · ${list.length}`),
         h('ul', { class: 'checks inbag' }, list.map(checkRow))))
-        : items.length ? h('p', { class: 'muted small' }, seen.length === 0 && S.hideDone && items.some((i) => !spot || i.spot === spot) ? 'Everything here is packed, and ticked things are hidden.' : `Nothing in the ${spot.toLowerCase()} yet.`) : null,
+        : items.length ? h('p', { class: 'muted small' }, seen.length === 0 && S.hideDone && items.some((i) => inPlace(bag.kind, i.spot, spot)) ? 'Everything here is packed, and ticked things are hidden.' : `Nothing in the ${spotLabel(bag.kind, spot).toLowerCase()} yet.`) : null,
       quickAdd(bag, spot),
       btn(items.length ? 'Say or paste more' : 'Say or paste what is in it', () => packSheet(bag), 'soft wide', 'mic')));
 }
@@ -195,10 +206,10 @@ export function bagSheet(existing = null) {
 
 /* ---------- say, type or paste what is in it ---------- */
 
-const EXAMPLE = 'Large blue suitcase\nLeft side: 3 shirts, jeans\nRight side: boots, scarf (red)';
+const EXAMPLE = 'Large blue suitcase\nHandle side: 3 shirts, jeans\nTop side: boots, scarf (red)';
 const TIPS = [
   ['One thing at a time.', 'A full stop, a comma or a new line starts the next one.'],
-  ['Where it is', 'Start with "Right side:", or finish with "this is all in the middle".'],
+  ['Where it is', 'A suitcase has a big handle side, with a left, middle and right, and a small top side. Start with "Top side:", or finish with "this is all in the middle".'],
   ['Whose it is', 'Add "for" and a name. "Both for" and a name covers the last two things, and "all of this is for" and a name covers everything so far.'],
   ['How many', '"3 shirts" or "socks x4".'],
   ['Changed your mind?', 'Say "scratch that", or "make it one".'],
@@ -247,14 +258,14 @@ export function packSheet(bag = null, { text = '' } = {}) {
       return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { choice = id; draw(); } }, b ? h('i', { class: 'bag-dot', style: tint(b), 'aria-hidden': 'true' }) : icon('plus', 14), label);
     }));
     /** What the text changes about a thing that is in the bag already. */
-    const change = (i) => [i.fields.owner ? `Now ${i.fields.owner}’s` : '', i.fields.spot ? `moves to the ${i.fields.spot.toLowerCase()}` : '', i.fields.qty ? `now ${i.fields.qty} of them` : '', i.fields.note ? 'detail added' : ''].filter(Boolean).map((t, n) => (n ? t : t[0].toUpperCase() + t.slice(1))).join(', ');
+    const change = (i) => [i.fields.owner ? `Now ${i.fields.owner}’s` : '', i.fields.spot ? `moves to the ${spotLabel(r.bag.kind, i.fields.spot).toLowerCase()}` : '', i.fields.qty ? `now ${i.fields.qty} of them` : '', i.fields.note ? 'detail added' : ''].filter(Boolean).map((t, n) => (n ? t : t[0].toUpperCase() + t.slice(1))).join(', ');
     const row = (i) => h('li', { class: 'pk-row' + (i.status === 'same' ? ' twice' : '') },
       h('span', { class: 'grow' }, h('span', { class: 'dp-title' }, i.item, i.qty > 1 ? h('span', { class: 'check-qty' }, `× ${i.qty}`) : null), i.note ? h('span', { class: 'check-note' }, i.note) : null, i.status === 'changed' ? h('span', { class: 'pk-change' }, change(i)) : null),
       i.status === 'same' ? pill('Already in it') : i.status === 'changed' ? pill('Update', 'warn') : r.mixed ? pill('New', 'good') : null,
       i.owner ? avatar(i.owner, personIndex(i.owner), 'xs') : null);
     preview.replaceChildren(...[
       h('div', { class: 'pk-bag', style: tint(r.bag) }, bagArt(r.bag, 34), h('span', { class: 'grow' }, h('span', { class: 'row-title' }, r.bag.name), h('span', { class: 'row-sub' }, [r.isNew ? 'New bag' : null, details(r.bag)].filter(Boolean).join(' · '))), h('span', { class: 'count' }, r.rows.length ? plural(r.rows.length) : '')),
-      ...(r.rows.length ? byPlace(r.rows, r.bag.kind).map(([where, list]) => h('div', { class: 'bag-place' }, h('div', { class: 'group-label' }, `${where || 'Place not set'} · ${list.length}`), h('ul', { class: 'pk' }, list.map(row))))
+      ...(r.rows.length ? byPlace(r.rows, r.bag.kind).map(([where, list]) => h('div', { class: 'bag-place' }, h('div', { class: 'group-label' }, `${spotLabel(r.bag.kind, where) || 'Place not set'} · ${list.length}`), h('ul', { class: 'pk' }, list.map(row))))
         : [h('p', { class: 'muted small' }, 'What you say appears here as a list, sorted by where it is.')]),
     ]);
     const [n, c] = [r.fresh.length, r.changed.length];

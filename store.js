@@ -6,8 +6,9 @@ import { todayISO } from './util.js';
 import { canSyncDoc, MAX_FILE_BYTES } from './synccore.js';
 import { dayRecords } from './daytext.js';
 import { fixRecord } from './names.js';
+import { spotLabel } from './packtext.js';
 
-export const APP_VERSION = '3.1';
+export const APP_VERSION = '3.2';
 export const DOC_CATEGORIES = ['Passports & visa', 'Flights', 'Hotels', 'Trains & tours', 'Insurance', 'Receipts', 'Other'];
 
 const blankSettings = () => ({ me: '', fx: 0, fxAt: 0, preview: '', tripAt: 0, hideInstall: false, hideSetup: false, autoUpdate: true, updateChecked: 0 });
@@ -112,10 +113,10 @@ export const allItems = () => M.mergeChecklist(S.trip?.checklists, S.items);
 /** The bags being packed, oldest first, each with what is in it, and the packing items in no bag. */
 export const packing = (items = allItems()) => M.sortIntoBags(items.filter((i) => i.list === 'Packing'), S.bags);
 export const liveBags = () => packing([]).bags.map((b) => b.bag);
-/** Where a packing item is, in words: "Brown suitcase · Right side". Empty when it is in no bag. */
+/** Where a packing item is, in words: "Brown suitcase · Top side". Empty when it is in no bag. */
 export function whereIs(it) {
   const b = it?.bag && S.bags.find((x) => x.id === it.bag && !x.deleted);
-  return b ? [b.name, it.spot].filter(Boolean).join(' · ') : '';
+  return b ? [b.name, spotLabel(b.kind, it.spot)].filter(Boolean).join(' · ') : '';
 }
 export const isDone = (id) => !!S.checks.get(id)?.done;
 export const itemsForDay = (d) => allItems().filter((i) => i.list === `Day ${d.day}` || (i.date === d.date && /^Day /.test(i.list)));

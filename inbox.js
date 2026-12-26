@@ -76,36 +76,61 @@ export function onlyPacking(data, now = Date.now()) {
     if (text(i.note)) rec.note = text(i.note);
     if (Number(i.qty) > 1) rec.qty = Math.min(99, Math.round(Number(i.qty)));
     if (text(i.bag, 80)) { rec.bag = text(i.bag, 80); if (text(i.spot, 40)) rec.spot = text(i.spot, 40); }
+    // When each part was last changed on the computer, for things the phones have already.
+    const when_ = Object.fromEntries(['item', 'note', 'qty', 'owner', 'spot'].filter((f) => Number(i.when?.[f]) > 0).map((f) => [f, when(i.when[f])]));
+    if (Object.keys(when_).length) rec.when = when_;
     return rec;
   });
   const ids = new Set(items.map((i) => i.id));
   return { bags, items, checks: list(data?.checks).filter((c) => ids.has(c.id)).map((c) => ({ id: c.id, done: !!c.done, at: when(c.at) })) };
 }
 
+/** What the computer changed in a thing this phone has already. A change made here later stays, and so does a removal. */
+function patch(cur, rec, bagId) {
+  if (cur.deleted) return null;
+  const out = { ...cur };
+  let at = 0;
+  for (const [f, when] of Object.entries(rec.when || {})) {
+    if (when <= (Number(cur.at) || 0) || (f === 'spot' && cur.bag !== bagId)) continue;
+    out[f] = rec[f] ?? (f === 'owner' ? 'Both' : '');
+    at = Math.max(at, when);
+  }
+  return at ? { ...out, at } : null;
+}
+
 /**
- * When a phone already has a bag of the same name that was made by hand, things go into that one,
- * and what is in it already is updated and not added twice.
+ * Fits what was sent to what this phone has. Things it has are only changed where the computer changed them since.
+ * When it has a bag of the same name that was made by hand, things go into that one, and nothing is added twice.
  */
 export function fitBags(mail, { bags = [], items = [] } = {}) {
+  const have = new Map(items.map((i) => [i.id, i]));
   const known = new Set(bags.map((b) => b.id));
-  const out = { bags: [], items: [], checks: [...mail.checks] };
+  const out = { bags: [], items: [], checks: [] };
   const drop = new Set();
-  for (const bag of mail.bags) {
-    const mine = mail.items.filter((i) => i.bag === bag.id);
-    const own = known.has(bag.id) ? null : bags.find((b) => !b.deleted && b.name.toLowerCase() === bag.name.toLowerCase());
-    if (!own) { out.bags.push(bag); out.items.push(...mine); continue; }
-    const ids = new Set(mine.map((i) => i.id));
-    const there = items.filter((i) => i.bag === own.id && !i.deleted && !ids.has(i.id));
-    for (const r of matchUp(mine.map((i) => ({ ...i, qty: i.qty || 1, note: i.note || '', spot: i.spot || '', owner: i.owner === 'Both' ? '' : i.owner })), there)) {
-      const rec = mine.find((i) => i.id === r.id);
-      if (r.status === 'new') { out.items.push({ ...rec, bag: own.id }); continue; }
+  const plain = ({ when, ...rec }) => rec;
+  const groups = [...mail.bags.map((bag) => [bag, mail.items.filter((i) => i.bag === bag.id)]), [null, mail.items.filter((i) => !mail.bags.some((b) => b.id === i.bag))]];
+  for (const [bag, mine] of groups) {
+    const own = !bag || known.has(bag.id) ? null : bags.find((b) => !b.deleted && b.name.toLowerCase() === bag.name.toLowerCase());
+    if (bag && !own) out.bags.push(bag);
+    const bagId = own ? own.id : bag?.id;
+    const fresh = [];
+    for (const rec of mine) {
+      const cur = have.get(rec.id);
+      if (!cur) { fresh.push(rec); continue; }
+      const next = patch(cur, rec, bagId);
+      if (next) out.items.push(next);
+    }
+    if (!own) { out.items.push(...fresh.map(plain)); continue; }
+    const sent = new Set(mine.map((i) => i.id));
+    const there = items.filter((i) => i.bag === own.id && !i.deleted && !sent.has(i.id));
+    for (const r of matchUp(fresh.map((i) => ({ ...i, qty: i.qty || 1, note: i.note || '', spot: i.spot || '', owner: i.owner === 'Both' ? '' : i.owner })), there)) {
+      const rec = fresh.find((i) => i.id === r.id);
+      if (r.status === 'new') { out.items.push({ ...plain(rec), bag: own.id }); continue; }
       drop.add(r.id);
-      if (r.status === 'changed') out.items.push({ ...r.was, ...r.fields, at: Math.max(rec.at, (Number(r.was.at) || 0) + 1) });
+      if (r.status === 'changed' && rec.at > (Number(r.was.at) || 0)) out.items.push({ ...r.was, ...r.fields, at: rec.at });
     }
   }
-  const bagIds = new Set(mail.bags.map((b) => b.id));
-  out.items.push(...mail.items.filter((i) => !bagIds.has(i.bag)));
-  out.checks = out.checks.filter((c) => !drop.has(c.id));
+  out.checks = mail.checks.filter((c) => !drop.has(c.id));
   return out;
 }
 

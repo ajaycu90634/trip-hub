@@ -8,7 +8,7 @@ import { btn, iconChip, openSheet } from './ui.js';
 import { parseCommand, findDay, tidy, wordsToNumbers } from './commands.js';
 import { fixNames } from './names.js';
 import { listPoints, dayToText, planDay } from './daytext.js';
-import { readPacking, spotsOf } from './packtext.js';
+import { readPacking, spotsOf, spotLabel } from './packtext.js';
 import { dayEditSheet } from './dayeditor.js';
 import { expenseSheet, quickExpense } from './expenses.js';
 import { planSheet, reviewSheet } from './planner.js';
@@ -112,7 +112,7 @@ export function commandSheet(initial = '') {
         const names = items.map((i) => (i.qty > 1 ? `${i.item} × ${i.qty}` : i.item)).join(', ');
         const save = async () => { const undo = await packItems(bag, items); finish(`In the ${bag.name.toLowerCase()}: ${names}`, undo); };
         run = save;
-        out.replaceChildren(result('case', 'amber', 'Put in a bag', names, [bag.name, items[0].spot].filter(Boolean).join(' · '), [btn('Put it in', save, 'primary grow', 'check')]));
+        out.replaceChildren(result('case', 'amber', 'Put in a bag', names, [bag.name, spotLabel(bag.kind, items[0].spot)].filter(Boolean).join(' · '), [btn('Put it in', save, 'primary grow', 'check')]));
         return;
       }
     }

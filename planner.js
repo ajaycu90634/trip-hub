@@ -4,7 +4,7 @@ import * as M from './model.js';
 import { h, icon, fmtDate, toast } from './util.js';
 import { S, tripDays, planAll, planFor, isPlanDone, viewDate, realToday, savePlanEntry, removePlanEntry, setDayCity, toggleCheck, setTrip, addItem, saveItem, removeItem, restoreItem, allItems, categories, updateTrip, people, liveBags, rerender, go } from './store.js';
 import { btn, field, group, chipRow, ring, bar, stepper, openSheet, askConfirm } from './ui.js';
-import { spotsOf } from './packtext.js';
+import { spotsOf, spotLabel } from './packtext.js';
 import { dayEditSheet } from './dayeditor.js';
 
 const KIND_LABELS = { Sight: 'See', Food: 'Eat', Travel: 'Travel', Tour: 'Tour', Stay: 'Stay', Prep: 'To do', Other: 'Other' };
@@ -86,7 +86,7 @@ export function listItemSheet(existing = null) {
   const showSpots = () => {
     const b = bags.find((x) => x.id === f.bag);
     spotField.hidden = !b;
-    spotField.replaceChildren(...(b ? [group('Where in it?', chipRow([...spotsOf(b.kind), ['', 'Not set']], f.spot, (v) => { f.spot = v; }, 'Place in the bag'))] : []));
+    spotField.replaceChildren(...(b ? [group('Where in it?', chipRow([...spotsOf(b.kind).map((s) => [s, spotLabel(b.kind, s)]), ['', 'Not set']], f.spot, (v) => { f.spot = v; }, 'Place in the bag'))] : []));
   };
   const packFields = h('div', { class: 'pane' },
     bags.length ? group('Which bag?', chipRow([...bags.map((b) => [b.id, b.name]), ['', 'Not in a bag']], f.bag, (v) => { if (f.bag !== v) f.spot = ''; f.bag = v; showSpots(); }, 'Bag')) : null,

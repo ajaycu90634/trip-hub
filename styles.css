@@ -656,6 +656,21 @@ textarea.day-text { min-height: 200px; max-height: 46dvh; line-height: 1.5; resi
 .case.backpack { border-radius: 34px 34px 18px 18px; }
 .case.handbag { border-radius: 14px 14px 22px 22px; }
 .case.handbag::before { width: 96px; margin-left: -48px; height: 13px; top: -15.5px; border-radius: 14px 14px 0 0; }
+/* A suitcase opens into two halves. The small one has the zip and the maker's name, the big one the handle. */
+.case.halves { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0 0 11px; border: 0; border-radius: 0; background: none; }
+.case.halves::before { top: auto; bottom: -10.5px; border: 2.5px solid var(--bag); border-top: 0; border-radius: 0 0 9px 9px; }
+.case.halves .lid, .case .base { border: 2.5px solid var(--bag); background: color-mix(in srgb, var(--bag) 7%, transparent); }
+.case.halves .lid { min-height: 84px; padding-top: 14px; border-radius: 18px 18px 7px 7px; }
+.case.halves .lid::before { content: ""; position: absolute; inset: 4px; border: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); border-radius: 12px 12px 3px 3px; pointer-events: none; }
+.case .lid .zone-dots { max-width: none; }
+.logo { position: absolute; top: 15px; right: 16px; max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .56rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bag); }
+.case .base { display: grid; grid-template-columns: repeat(var(--zones), minmax(0, 1fr)); border-radius: 7px 7px 18px 18px; overflow: hidden; }
+.case .base .zone { border-radius: 0; min-height: 90px; padding-top: 8px; }
+.base-name { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 10px 7px; border: 0; background: none; color: var(--ink); transition: background .2s; }
+.base-name[aria-pressed="true"] { background: color-mix(in srgb, var(--bag) 20%, transparent); }
+.base-name .zone-name { color: var(--ink); font-weight: 600; }
+.base-n { font-size: .74rem; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.base-name + .zone { border-left: 0; }
 .zone { position: relative; min-width: 0; min-height: 96px; padding: 13px 6px 12px; border: 0; background: none; color: var(--ink); display: grid; justify-items: center; align-content: start; gap: 1px; transition: background .2s; }
 .zone:not(.wide) + .zone:not(.wide) { border-left: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); }
 .zone.wide { grid-column: 1 / -1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px; border-top: 1.5px dashed color-mix(in srgb, var(--bag) 42%, transparent); }
